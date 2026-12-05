@@ -1,0 +1,190 @@
+name: Release Signed APK & AAB
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      track:
+        description: 'Google Play Console release track'
+        required: false
+        default: 'alpha'
+        type: choice
+        options:
+          - alpha
+          - internal
+          - beta
+          - production
+          - none
+      prerelease:
+        description: 'Mark GitHub Release as a pre-release'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js 20.x
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: 21
+
+      - name: Resolve release metadata and Play publish eligibility
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_TRACK: ${{ inputs.track }}
+          INPUT_PRERELEASE: ${{ inputs.prerelease || false }}
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          if [ "$EVENT_NAME" = "push" ] && [[ "$REF_NAME" == v* ]]; then
+            TAG="$REF_NAME"
+            VER="${TAG#v}"
+          else
+            VER="$(node -p "require('./package.json').version")"
+            TAG="v${VER}"
+          fi
+
+          IS_PRERELEASE="false"
+          if [[ "$TAG" == *-beta* ]] || [ "$INPUT_PRERELEASE" = "true" ]; then
+            IS_PRERELEASE="true"
+          fi
+
+          TRACK="${INPUT_TRACK:-alpha}"
+          if [ -z "$TRACK" ]; then
+            TRACK="alpha"
+          fi
+
+          SHOULD_PUBLISH_PLAY="false"
+          if [ -n "$PLAY_SERVICE_ACCOUNT_JSON" ] && [ "$TRACK" != "none" ]; then
+            if [ "$IS_PRERELEASE" != "true" ] || [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+              SHOULD_PUBLISH_PLAY="true"
+            fi
+          fi
+
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VER}" >> "$GITHUB_OUTPUT"
+          echo "is_prerelease=${IS_PRERELEASE}" >> "$GITHUB_OUTPUT"
+          echo "track=${TRACK}" >> "$GITHUB_OUTPUT"
+          echo "should_publish_play=${SHOULD_PUBLISH_PLAY}" >> "$GITHUB_OUTPUT"
+          echo "Release metadata: tag=${TAG}, version=${VER}, prerelease=${IS_PRERELEASE}, track=${TRACK}, publish_play=${SHOULD_PUBLISH_PLAY}"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build Nuxt static bundle
+        run: npm run generate
+
+      - name: Run QA verification test harness
+        run: node scripts/run-qa-harness.js --all
+
+      - name: Sync Capacitor Android project
+        run: npx cap sync
+
+      - name: Prepare Gradle wrapper
+        run: chmod +x ./android/gradlew
+
+      - name: Verify signing secrets and decode release keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "::error::Missing required Android signing secrets (KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD)."
+            exit 1
+          fi
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '\n\r ' | base64 -d > android/app/release-key.jks
+
+      - name: Build signed Release APK and AAB
+        env:
+          RELEASE_STORE_FILE: ${{ github.workspace }}/android/app/release-key.jks
+          RELEASE_STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: ./android/gradlew assembleRelease bundleRelease -p android --no-daemon
+
+      - name: Clean up release keystore
+        if: always()
+        run: rm -f android/app/release-key.jks
+
+      - name: Package versioned APK, AAB, and SHA256SUMS.txt
+        env:
+          VER: ${{ steps.meta.outputs.version }}
+        run: |
+          mkdir -p release-artifacts
+          cp android/app/build/outputs/apk/release/app-release.apk "release-artifacts/CharcuterieShelf-v${VER}.apk"
+          cp android/app/build/outputs/bundle/release/app-release.aab "release-artifacts/CharcuterieShelf-v${VER}.aab"
+          (cd release-artifacts && sha256sum "CharcuterieShelf-v${VER}.apk" "CharcuterieShelf-v${VER}.aab" > SHA256SUMS.txt)
+          cat release-artifacts/SHA256SUMS.txt
+
+      - name: Publish or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          VER: ${{ steps.meta.outputs.version }}
+          IS_PRERELEASE: ${{ steps.meta.outputs.is_prerelease }}
+        run: |
+          APK_PATH="release-artifacts/CharcuterieShelf-v${VER}.apk"
+          AAB_PATH="release-artifacts/CharcuterieShelf-v${VER}.aab"
+          SUMS_PATH="release-artifacts/SHA256SUMS.txt"
+
+          PRERELEASE_FLAG=""
+          if [ "$IS_PRERELEASE" = "true" ]; then
+            PRERELEASE_FLAG="--prerelease"
+          fi
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK_PATH" "$AAB_PATH" "$SUMS_PATH" --clobber
+            if [ "$IS_PRERELEASE" = "true" ]; then
+              gh release edit "$TAG" --prerelease
+            else
+              gh release edit "$TAG" --prerelease=false
+            fi
+          else
+            gh release create "$TAG" "$APK_PATH" "$AAB_PATH" "$SUMS_PATH" \
+              --target "$GITHUB_SHA" \
+              --title "CharcuterieShelf ${TAG}" \
+              --generate-notes \
+              $PRERELEASE_FLAG
+          fi
+
+      - name: Publish AAB to Google Play Console
+        if: steps.meta.outputs.should_publish_play == 'true'
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          TRACK: ${{ steps.meta.outputs.track }}
+          VER: ${{ steps.meta.outputs.version }}
+        run: |
+          KEY_PATH="$RUNNER_TEMP/play-service-account.json"
+          printf '%s' "$PLAY_SERVICE_ACCOUNT_JSON" > "$KEY_PATH"
+          python3 -m venv "$RUNNER_TEMP/play-venv"
+          "$RUNNER_TEMP/play-venv/bin/pip" install --quiet google-api-python-client google-auth
+          "$RUNNER_TEMP/play-venv/bin/python3" scripts/publish_to_play_store.py \
+            --track "$TRACK" \
+            --aab "release-artifacts/CharcuterieShelf-v${VER}.aab" \
+            --key "$KEY_PATH" \
+            --notes "CharcuterieShelf v${VER}"
+
+      - name: Clean up Play service account key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/play-service-account.json"

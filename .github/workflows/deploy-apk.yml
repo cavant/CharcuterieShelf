@@ -7,6 +7,7 @@ on:
     paths-ignore:
       - 'ios/**'
       - 'readme.md'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -66,6 +67,154 @@ jobs:
           sed -i "s|__DATE__|$(date -u +'%Y-%m-%d %H:%M:%S UTC')|g" index.html
           sed -i "s|__COMMIT__|$(git rev-parse --short HEAD)|g" index.html
           sed -i "s|__APK__|$(ls *apk)|g" index.html
+
+      - name: generate latest.json and latest-beta.json manifests
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          node <<'EOF'
+          const fs = require('fs');
+          const { isNewerVersion } = require('./scripts/bump-version.js');
+
+          const repo = process.env.GITHUB_REPOSITORY || 'cavant/CharcuterieShelf';
+          const token = process.env.GITHUB_TOKEN || '';
+
+          function emptyManifest(prerelease) {
+            return {
+              version: null,
+              tagName: null,
+              name: null,
+              prerelease,
+              publishedAt: null,
+              htmlUrl: null,
+              body: '',
+              apkUrl: null,
+              apkName: null,
+              apkSize: 0,
+              sha256: null
+            };
+          }
+
+          function apiHeaders(accept = 'application/vnd.github+json') {
+            const headers = {
+              Accept: accept,
+              'User-Agent': 'CharcuterieShelf-CI'
+            };
+            if (token) {
+              headers.Authorization = `Bearer ${token}`;
+            }
+            return headers;
+          }
+
+          function parseSha256Sums(text, apkName) {
+            if (!text || !apkName) return null;
+            const lines = text.split(/\r?\n/);
+            for (const line of lines) {
+              const m = line.match(/^([a-fA-F0-9]{64})\s+\*?(.+)$/);
+              if (m && m[2].trim() === apkName) {
+                return m[1].toLowerCase();
+              }
+            }
+            for (const line of lines) {
+              const m = line.match(/^([a-fA-F0-9]{64})\s+\*?(.+\.apk)$/i);
+              if (m) {
+                return m[1].toLowerCase();
+              }
+            }
+            return null;
+          }
+
+          async function resolveSha256(release, apkName) {
+            const sumsAsset = (release.assets || []).find((a) => a.name === 'SHA256SUMS.txt');
+            if (!sumsAsset) return null;
+
+            const targets = [];
+            if (sumsAsset.url) {
+              targets.push({ url: sumsAsset.url, headers: apiHeaders('application/octet-stream') });
+            }
+            if (sumsAsset.browser_download_url) {
+              targets.push({ url: sumsAsset.browser_download_url, headers: { 'User-Agent': 'CharcuterieShelf-CI' } });
+            }
+
+            for (const target of targets) {
+              try {
+                const res = await fetch(target.url, { headers: target.headers, redirect: 'follow' });
+                if (res.ok) {
+                  const text = await res.text();
+                  const digest = parseSha256Sums(text, apkName);
+                  if (digest) return digest;
+                }
+              } catch (err) {
+                console.warn(`Warning: failed to fetch SHA256SUMS.txt from ${target.url}: ${err.message}`);
+              }
+            }
+            return null;
+          }
+
+          function pickNewestRelease(list) {
+            if (!list.length) return null;
+            return list.reduce((best, candidate) => {
+              if (!best) return candidate;
+              if (isNewerVersion(best.tag_name, candidate.tag_name)) return candidate;
+              return best;
+            }, null);
+          }
+
+          async function toManifest(release, fallbackPrerelease) {
+            if (!release) return emptyManifest(fallbackPrerelease);
+            const apkAsset = (release.assets || []).find((a) => a.name && a.name.endsWith('.apk'));
+            if (!apkAsset) return emptyManifest(fallbackPrerelease);
+            const sha256 = await resolveSha256(release, apkAsset.name);
+            return {
+              version: String(release.tag_name || '').replace(/^v/, '') || null,
+              tagName: release.tag_name || null,
+              name: release.name || release.tag_name || null,
+              prerelease: Boolean(release.prerelease),
+              publishedAt: release.published_at || null,
+              htmlUrl: release.html_url || null,
+              body: release.body || '',
+              apkUrl: apkAsset.browser_download_url || null,
+              apkName: apkAsset.name || null,
+              apkSize: apkAsset.size || 0,
+              sha256
+            };
+          }
+
+          async function main() {
+            let validReleases = [];
+            try {
+              const res = await fetch(`https://api.github.com/repos/${repo}/releases?per_page=30`, {
+                headers: apiHeaders()
+              });
+              if (res.ok) {
+                const data = await res.json();
+                if (Array.isArray(data)) {
+                  validReleases = data.filter(
+                    (r) => !r.draft && Array.isArray(r.assets) && r.assets.some((a) => a.name && a.name.endsWith('.apk'))
+                  );
+                }
+              } else {
+                console.warn(`GitHub Releases API returned HTTP ${res.status}; emitting fallback manifests.`);
+              }
+            } catch (err) {
+              console.warn(`Failed to query GitHub Releases API: ${err.message}; emitting fallback manifests.`);
+            }
+
+            const stableRelease = pickNewestRelease(validReleases.filter((r) => !r.prerelease));
+            const betaRelease = pickNewestRelease(validReleases);
+
+            const latestManifest = await toManifest(stableRelease, false);
+            const latestBetaManifest = await toManifest(betaRelease, true);
+
+            fs.writeFileSync('ghpages/latest.json', JSON.stringify(latestManifest, null, 2) + '\n');
+            fs.writeFileSync('ghpages/latest-beta.json', JSON.stringify(latestBetaManifest, null, 2) + '\n');
+            console.log('Generated ghpages/latest.json:', latestManifest.version);
+            console.log('Generated ghpages/latest-beta.json:', latestBetaManifest.version);
+          }
+
+          main();
+          EOF
 
       - name: upload test page artifact
         uses: actions/upload-pages-artifact@v3

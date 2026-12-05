@@ -1,0 +1,326 @@
+name: Upstream Sync
+
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+    inputs:
+      target_ref:
+        description: 'Optional upstream tag (e.g. v0.15.0). Leave blank to auto-pick highest tag newer than .upstream-base.'
+        required: false
+        default: ''
+        type: string
+      dry_run:
+        description: 'Dry run (merge, version bump, generate, QA harness only; do not push PR, open issues, or publish release)'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: upstream-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js 20.x
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: 21
+
+      - name: Configure git and fetch upstream with isolated tags
+        run: |
+          git config user.name "CharcuterieShelf Bot"
+          git config user.email "support@themagicsalami.net"
+          git config merge.ours.driver true
+          if git remote get-url upstream >/dev/null 2>&1; then
+            git remote set-url upstream https://github.com/advplyr/audiobookshelf-app.git
+          else
+            git remote add upstream https://github.com/advplyr/audiobookshelf-app.git
+          fi
+          git config remote.upstream.tagOpt --no-tags
+          git fetch upstream master "+refs/tags/*:refs/upstream-tags/*" --prune
+
+      - name: Resolve target upstream tag
+        id: resolve
+        env:
+          INPUT_TARGET_REF: ${{ inputs.target_ref }}
+        run: |
+          node <<'EOF'
+          const fs = require('fs');
+          const { execFileSync } = require('child_process');
+          const { isNewerVersion } = require('./scripts/bump-version.js');
+
+          const semverRe = /^v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
+          const baseTag = fs.readFileSync('.upstream-base', 'utf8').trim();
+          const requestedRaw = (process.env.INPUT_TARGET_REF || '').trim();
+          const outputPath = process.env.GITHUB_OUTPUT;
+
+          function setOutput(key, val) {
+            fs.appendFileSync(outputPath, `${key}=${val}\n`);
+          }
+
+          let targetTag = '';
+
+          if (requestedRaw) {
+            const normalized = requestedRaw
+              .replace(/^refs\/upstream-tags\//, '')
+              .replace(/^refs\/tags\//, '');
+            if (!semverRe.test(normalized)) {
+              console.error(`Invalid target_ref "${requestedRaw}": expected semantic version tag (e.g. v0.15.0).`);
+              process.exit(1);
+            }
+            try {
+              execFileSync('git', ['rev-parse', '--verify', `refs/upstream-tags/${normalized}^{commit}`], {
+                stdio: 'pipe'
+              });
+            } catch (err) {
+              console.error(`Target ref "refs/upstream-tags/${normalized}" was not found in upstream tags.`);
+              process.exit(1);
+            }
+            targetTag = normalized;
+          } else {
+            const refsRaw = execFileSync(
+              'git',
+              ['for-each-ref', '--format=%(refname)', 'refs/upstream-tags/v*'],
+              { encoding: 'utf8' }
+            );
+            const candidates = refsRaw
+              .split(/\r?\n/)
+              .map((r) => r.trim().replace(/^refs\/upstream-tags\//, ''))
+              .filter((tag) => tag && semverRe.test(tag))
+              .filter((tag) => isNewerVersion(baseTag, tag));
+
+            if (candidates.length > 0) {
+              targetTag = candidates.reduce((best, cur) => (isNewerVersion(best, cur) ? cur : best));
+            }
+          }
+
+          if (!targetTag) {
+            console.log(`No upstream tags strictly newer than .upstream-base (${baseTag}).`);
+            setOutput('has_update', 'false');
+            setOutput('base_tag', baseTag);
+            if (process.env.GITHUB_STEP_SUMMARY) {
+              fs.appendFileSync(
+                process.env.GITHUB_STEP_SUMMARY,
+                `## Upstream Sync\n\nNo upstream tags strictly newer than \`${baseTag}\`. Nothing to sync.\n`
+              );
+            }
+            process.exit(0);
+          }
+
+          console.log(`Resolved target upstream tag: ${targetTag} (base: ${baseTag})`);
+          setOutput('has_update', 'true');
+          setOutput('base_tag', baseTag);
+          setOutput('target_tag', targetTag);
+          setOutput('sync_branch', `upstream-sync/${targetTag}`);
+          EOF
+
+      - name: Create sync branch and merge upstream tag
+        id: merge
+        if: steps.resolve.outputs.has_update == 'true'
+        env:
+          TARGET_TAG: ${{ steps.resolve.outputs.target_tag }}
+          SYNC_BRANCH: ${{ steps.resolve.outputs.sync_branch }}
+        run: |
+          git checkout -B "$SYNC_BRANCH"
+          set +e
+          git merge --no-commit --no-ff "refs/upstream-tags/${TARGET_TAG}"
+          MERGE_EXIT=$?
+          set -e
+
+          CONFLICTS="$(git diff --name-only --diff-filter=U)"
+          if [ "$MERGE_EXIT" -ne 0 ] || [ -n "$CONFLICTS" ]; then
+            echo "$CONFLICTS" > "$RUNNER_TEMP/upstream-conflicts.txt"
+            git merge --abort || true
+            echo "merge_status=conflict" >> "$GITHUB_OUTPUT"
+            echo "Merge conflict detected while merging refs/upstream-tags/${TARGET_TAG}."
+          else
+            echo "merge_status=clean" >> "$GITHUB_OUTPUT"
+            echo "Clean merge completed for refs/upstream-tags/${TARGET_TAG}."
+          fi
+
+      - name: Report merge conflict via GitHub Issue
+        if: steps.resolve.outputs.has_update == 'true' && steps.merge.outputs.merge_status == 'conflict'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_TAG: ${{ steps.resolve.outputs.target_tag }}
+          BASE_TAG: ${{ steps.resolve.outputs.base_tag }}
+          SYNC_BRANCH: ${{ steps.resolve.outputs.sync_branch }}
+          DRY_RUN: ${{ inputs.dry_run || false }}
+        run: |
+          CONFLICT_LIST=""
+          if [ -s "$RUNNER_TEMP/upstream-conflicts.txt" ]; then
+            CONFLICT_LIST="$(sed 's/^/- `/' "$RUNNER_TEMP/upstream-conflicts.txt" | sed 's/$/`/')"
+          else
+            CONFLICT_LIST="- *(git merge failed with no unmerged paths recorded; check workflow logs)*"
+          fi
+
+          BODY=$(cat <<EOF
+          Automated upstream merge from \`advplyr/audiobookshelf-app\` tag \`${TARGET_TAG}\` (current \`.upstream-base\`: \`${BASE_TAG}\`) encountered merge conflicts and was safely aborted without modifying \`master\`.
+
+          ### Conflicting Files
+          ${CONFLICT_LIST}
+
+          ### Resolution Instructions
+          Follow the [Upstream Conflict Runbook](scripts/upstream-conflict-runbook.md) to resolve locally on branch \`${SYNC_BRANCH}\` and open/update the sync PR.
+
+          - Workflow run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}
+          EOF
+          )
+
+          if [ -n "$GITHUB_STEP_SUMMARY" ]; then
+            printf "## Upstream Sync Conflict (%s)\n\n%s\n" "$TARGET_TAG" "$BODY" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+          if [ "$DRY_RUN" = "true" ]; then
+            echo "Dry run enabled; skipping GitHub Issue creation/update."
+            exit 0
+          fi
+
+          gh label create "upstream-sync" --color "D93F0B" --description "Automated upstream sync conflict or tracking" --force || true
+          EXISTING_ISSUE="$(gh issue list --label upstream-sync --state open --json number,title --jq ".[] | select(.title | contains(\"${TARGET_TAG}\")) | .number" | head -n 1)"
+          if [ -n "$EXISTING_ISSUE" ]; then
+            gh issue edit "$EXISTING_ISSUE" --body "$BODY"
+            gh issue comment "$EXISTING_ISSUE" --body "Conflict persisted on automated sync retry (${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})."
+          else
+            gh issue create \
+              --label "upstream-sync" \
+              --title "Upstream sync conflict: ${TARGET_TAG}" \
+              --body "$BODY"
+          fi
+
+      - name: Bump version, build Nuxt bundle, run QA harness, and sync Capacitor
+        id: prepare
+        if: steps.resolve.outputs.has_update == 'true' && steps.merge.outputs.merge_status == 'clean'
+        env:
+          TARGET_TAG: ${{ steps.resolve.outputs.target_tag }}
+        run: |
+          node scripts/bump-version.js --upstream "$TARGET_TAG" --channel beta --bump-code
+          NEW_VERSION="$(node -p "require('./package.json').version")"
+          echo "new_version=${NEW_VERSION}" >> "$GITHUB_OUTPUT"
+
+          npm ci
+          npm run generate
+          node scripts/run-qa-harness.js --all
+          npx cap sync
+          chmod +x ./android/gradlew
+
+      - name: Commit sync branch and open or update PR
+        if: steps.resolve.outputs.has_update == 'true' && steps.merge.outputs.merge_status == 'clean' && !inputs.dry_run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_TAG: ${{ steps.resolve.outputs.target_tag }}
+          BASE_TAG: ${{ steps.resolve.outputs.base_tag }}
+          SYNC_BRANCH: ${{ steps.resolve.outputs.sync_branch }}
+          NEW_VERSION: ${{ steps.prepare.outputs.new_version }}
+        run: |
+          git add -A
+          git commit -m "chore(sync): merge upstream ${TARGET_TAG} (v${NEW_VERSION})"
+          git push --force origin "$SYNC_BRANCH"
+
+          PR_TITLE="chore(sync): merge upstream ${TARGET_TAG} (v${NEW_VERSION})"
+          PR_BODY=$(cat <<EOF
+          Automated upstream sync from \`advplyr/audiobookshelf-app\` tag \`${TARGET_TAG}\` (previous \`.upstream-base\`: \`${BASE_TAG}\`).
+
+          - **New Fork Version:** \`${NEW_VERSION}\`
+          - **Checks Passed:** \`npm run generate\`, \`node scripts/run-qa-harness.js --all\`, \`npx cap sync\`
+          - **Conflict Runbook:** [scripts/upstream-conflict-runbook.md](scripts/upstream-conflict-runbook.md)
+          EOF
+          )
+
+          EXISTING_PR="$(gh pr list --head "$SYNC_BRANCH" --base master --state open --json number --jq '.[0].number // empty')"
+          if [ -n "$EXISTING_PR" ]; then
+            gh pr edit "$EXISTING_PR" --title "$PR_TITLE" --body "$PR_BODY"
+          else
+            gh pr create --base master --head "$SYNC_BRANCH" --title "$PR_TITLE" --body "$PR_BODY"
+          fi
+
+      - name: Check signing secrets availability
+        id: signing
+        if: steps.resolve.outputs.has_update == 'true' && steps.merge.outputs.merge_status == 'clean'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Decode signing keystore and build signed Release APK
+        if: steps.resolve.outputs.has_update == 'true' && steps.merge.outputs.merge_status == 'clean' && steps.signing.outputs.available == 'true' && !inputs.dry_run
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          RELEASE_STORE_FILE: ${{ github.workspace }}/android/app/release-key.jks
+          RELEASE_STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          NEW_VERSION: ${{ steps.prepare.outputs.new_version }}
+        run: |
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '\n\r ' | base64 -d > android/app/release-key.jks
+          ./android/gradlew assembleRelease -p android --no-daemon
+
+          mkdir -p release-artifacts
+          cp android/app/build/outputs/apk/release/app-release.apk "release-artifacts/CharcuterieShelf-v${NEW_VERSION}.apk"
+          (cd release-artifacts && sha256sum "CharcuterieShelf-v${NEW_VERSION}.apk" > SHA256SUMS.txt)
+
+      - name: Clean up release keystore
+        if: always()
+        run: rm -f android/app/release-key.jks
+
+      - name: Publish Beta Pre-Release
+        if: steps.resolve.outputs.has_update == 'true' && steps.merge.outputs.merge_status == 'clean' && steps.signing.outputs.available == 'true' && !inputs.dry_run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEW_VERSION: ${{ steps.prepare.outputs.new_version }}
+          TARGET_TAG: ${{ steps.resolve.outputs.target_tag }}
+          SYNC_BRANCH: ${{ steps.resolve.outputs.sync_branch }}
+        run: |
+          TAG="v${NEW_VERSION}"
+          APK_PATH="release-artifacts/CharcuterieShelf-v${NEW_VERSION}.apk"
+          SUMS_PATH="release-artifacts/SHA256SUMS.txt"
+          NOTES="Automated upstream sync beta pre-release incorporating upstream \`${TARGET_TAG}\`."
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK_PATH" "$SUMS_PATH" --clobber
+            gh release edit "$TAG" --prerelease --notes "$NOTES"
+          else
+            gh release create "$TAG" "$APK_PATH" "$SUMS_PATH" \
+              --prerelease \
+              --target "$SYNC_BRANCH" \
+              --title "CharcuterieShelf ${TAG} (Beta)" \
+              --notes "$NOTES"
+          fi
+
+      - name: Build Debug APK for verification (when signing secrets unavailable or dry run)
+        if: steps.resolve.outputs.has_update == 'true' && steps.merge.outputs.merge_status == 'clean' && (steps.signing.outputs.available != 'true' || inputs.dry_run)
+        run: |
+          ./android/gradlew assembleDebug -p android --no-daemon
+
+      - name: Upload Debug APK verification artifact
+        if: steps.resolve.outputs.has_update == 'true' && steps.merge.outputs.merge_status == 'clean' && (steps.signing.outputs.available != 'true' || inputs.dry_run)
+        uses: actions/upload-artifact@v4
+        with:
+          name: CharcuterieShelf-upstream-sync-debug-apk
+          path: android/app/build/outputs/apk/debug/*.apk

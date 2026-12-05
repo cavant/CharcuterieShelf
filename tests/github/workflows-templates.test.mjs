@@ -11,6 +11,8 @@ describe('GitHub Actions CI/CD Workflows & Issue Templates Integrity', () => {
     const requiredWorkflows = [
       'build-apk.yml',
       'deploy-apk.yml',
+      'upstream-sync.yml',
+      'release-apk.yml',
       'i18n-check.yml',
       'close_blank_issues.yaml',
       'close-issues-on-release.yml'
@@ -29,23 +31,42 @@ describe('GitHub Actions CI/CD Workflows & Issue Templates Integrity', () => {
   });
 
   test('Android build workflows make gradlew executable and use Java 21', () => {
-    const buildApk = fs.readFileSync(path.join(workflowsDir, 'build-apk.yml'), 'utf8');
-    const deployApk = fs.readFileSync(path.join(workflowsDir, 'deploy-apk.yml'), 'utf8');
+    const androidWorkflows = ['build-apk.yml', 'deploy-apk.yml', 'upstream-sync.yml', 'release-apk.yml'];
 
-    // Chmod gradlew
-    assert.ok(buildApk.includes('chmod +x ./android/gradlew'), 'build-apk must make gradlew executable');
-    assert.ok(deployApk.includes('chmod +x ./android/gradlew'), 'deploy-apk must make gradlew executable');
-
-    // Java 21
-    assert.ok(buildApk.includes('java-version: 21'), 'build-apk must use Java 21');
-    assert.ok(deployApk.includes('java-version: 21'), 'deploy-apk must use Java 21');
-
-    // QA harness execution
-    assert.ok(buildApk.includes('run-qa-harness.js'), 'build-apk must execute QA test harness');
-    assert.ok(deployApk.includes('run-qa-harness.js'), 'deploy-apk must execute QA test harness');
+    for (const file of androidWorkflows) {
+      const content = fs.readFileSync(path.join(workflowsDir, file), 'utf8');
+      assert.ok(content.includes('chmod +x ./android/gradlew'), `${file} must make gradlew executable`);
+      assert.ok(content.includes('java-version: 21'), `${file} must use Java 21`);
+      assert.ok(content.includes('run-qa-harness.js'), `${file} must execute QA test harness`);
+    }
   });
 
-  test('deploy-apk.yml uses delimiter-safe sed syntax for date and commit replacement', () => {
+  test('upstream-sync.yml isolates upstream tags, preserves merge=ours, emits SHA256SUMS, and cleans up keystore', () => {
+    const upstreamSync = fs.readFileSync(path.join(workflowsDir, 'upstream-sync.yml'), 'utf8');
+
+    assert.ok(upstreamSync.includes('merge.ours.driver'), 'upstream-sync must configure merge.ours.driver');
+    assert.ok(upstreamSync.includes('refs/upstream-tags'), 'upstream-sync must isolate tags into refs/upstream-tags');
+    assert.ok(upstreamSync.includes('remote.upstream.tagOpt --no-tags'), 'upstream-sync must disable automatic upstream tag import');
+    assert.ok(upstreamSync.includes('scripts/bump-version.js'), 'upstream-sync must invoke scripts/bump-version.js');
+    assert.ok(upstreamSync.includes('scripts/upstream-conflict-runbook.md'), 'upstream-sync must reference upstream-conflict-runbook.md on conflict');
+    assert.ok(upstreamSync.includes('SHA256SUMS.txt'), 'upstream-sync must emit SHA256SUMS.txt');
+    assert.ok(upstreamSync.includes('if: always()'), 'upstream-sync must clean up release-key.jks with if: always()');
+    assert.ok(upstreamSync.includes('rm -f android/app/release-key.jks'), 'upstream-sync must remove release-key.jks');
+  });
+
+  test('release-apk.yml signs APK/AAB, generates SHA256SUMS.txt, cleans up keystore, and supports Play publish', () => {
+    const releaseApk = fs.readFileSync(path.join(workflowsDir, 'release-apk.yml'), 'utf8');
+
+    assert.ok(releaseApk.includes('assembleRelease'), 'release-apk must build release APK');
+    assert.ok(releaseApk.includes('bundleRelease'), 'release-apk must build release AAB');
+    assert.ok(releaseApk.includes('SHA256SUMS.txt'), 'release-apk must generate SHA256SUMS.txt');
+    assert.ok(releaseApk.includes('if: always()'), 'release-apk must clean up secrets/keystore with if: always()');
+    assert.ok(releaseApk.includes('rm -f android/app/release-key.jks'), 'release-apk must remove release-key.jks');
+    assert.ok(releaseApk.includes('scripts/publish_to_play_store.py'), 'release-apk must invoke publish_to_play_store.py');
+    assert.ok(releaseApk.includes('PLAY_SERVICE_ACCOUNT_JSON'), 'release-apk must guard Play upload on PLAY_SERVICE_ACCOUNT_JSON');
+  });
+
+  test('deploy-apk.yml uses delimiter-safe sed syntax and emits latest.json and latest-beta.json', () => {
     const deployApk = fs.readFileSync(path.join(workflowsDir, 'deploy-apk.yml'), 'utf8');
     assert.ok(
       deployApk.includes('s|__DATE__|') || deployApk.includes('s/__DATE__/'),
@@ -55,6 +76,10 @@ describe('GitHub Actions CI/CD Workflows & Issue Templates Integrity', () => {
       deployApk.includes('s|__COMMIT__|') || deployApk.includes('s/__COMMIT__/'),
       'deploy-apk must substitute __COMMIT__'
     );
+    assert.ok(deployApk.includes('ghpages/index.html'), 'deploy-apk must copy template to ghpages/index.html');
+    assert.ok(deployApk.includes('workflow_dispatch:'), 'deploy-apk must support workflow_dispatch');
+    assert.ok(deployApk.includes('ghpages/latest.json'), 'deploy-apk must emit ghpages/latest.json');
+    assert.ok(deployApk.includes('ghpages/latest-beta.json'), 'deploy-apk must emit ghpages/latest-beta.json');
   });
 
   test('close_blank_issues.yaml whitelists closed test requests from being auto-closed', () => {
