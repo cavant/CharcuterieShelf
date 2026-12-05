@@ -112,6 +112,7 @@
 <script>
 import { Dialog } from '@capacitor/dialog'
 import { parseDuration } from '@/utils/playbackUtils'
+import { pickLatestProgress } from '@/utils/progressMerge'
 
 export default {
   props: {
@@ -497,14 +498,11 @@ export default {
       const epId = episode.id || episode._rssId
       if (this.isLocal) return this.$store.getters['globals/getLocalMediaProgressById'](this.libraryItemId, epId)
       const localEp = this.localEpisodeMap[epId]
-      if (localEp && this.localLibraryItemId) {
-        const localProg = this.$store.getters['globals/getLocalMediaProgressById'](this.localLibraryItemId, localEp.id)
-        if (localProg) return localProg
-      }
-      if (episode.id) {
-        return this.$store.getters['user/getUserMediaProgress'](this.libraryItemId, episode.id)
-      }
-      return null
+      const localDownloadedProg =
+        localEp && this.localLibraryItemId ? this.$store.getters['globals/getLocalMediaProgressById'](this.localLibraryItemId, localEp.id) : null
+      const localStreamProg = epId ? this.$store.getters['globals/getLocalMediaProgressByServerItemId'](this.libraryItemId, epId) : null
+      const serverProg = episode.id ? this.$store.getters['user/getUserMediaProgress'](this.libraryItemId, episode.id) : null
+      return pickLatestProgress(localDownloadedProg, localStreamProg, serverProg)
     },
     init() {
       this.episodesCopy = this.episodes.map((ep) => {

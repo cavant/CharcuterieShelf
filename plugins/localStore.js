@@ -1,9 +1,17 @@
 import { Preferences } from '@capacitor/preferences'
+import {
+  RSS_PROGRESS_BOOKMARK_PREFIX,
+  RSS_PROGRESS_BOOKMARK_TIME,
+  encodeRssProgressSnapshot,
+  decodeRssProgressSnapshot,
+  mergeRssProgressMaps
+} from '../utils/rssProgressSync.js'
 
 export class LocalStorage {
   constructor(vuexStore, preferencesAdapter = Preferences) {
     this.vuexStore = vuexStore
     this.preferences = preferencesAdapter
+    this._rssSyncTimers = {}
   }
 
   async setUserSettings(settings) {
@@ -439,6 +447,168 @@ export class LocalStorage {
     } catch (error) {
       console.error('[LocalStorage] Failed to set global podcast automation settings', error)
     }
+  }
+
+  // ── Hybrid RSS-Only Progress Cross-Device Sync ─────────────────────────
+  _rssProgressKey(userId, serverAddress, podcastId) {
+    const serverConfig = this.vuexStore?.state?.user?.serverConnectionConfig
+    const stableId = serverConfig?.id || serverConfig?.remoteAddress || serverAddress || ''
+    const addr = stableId.replace(/\/+$/, '').toLowerCase()
+    return `rss_progress_${addr}_${userId}_${podcastId}`
+  }
+
+  async getRssProgressMap(userId, serverAddress, podcastId) {
+    if (!userId || !serverAddress || !podcastId) return {}
+    try {
+      const primaryKey = this._rssProgressKey(userId, serverAddress, podcastId)
+      let obj = (await this.preferences.get({ key: primaryKey })) || {}
+      if (!obj.value) {
+        const fallbackAddr = (serverAddress || '').replace(/\/+$/, '').toLowerCase()
+        const fallbackKey = `rss_progress_${fallbackAddr}_${userId}_${podcastId}`
+        if (fallbackKey !== primaryKey) {
+          obj = (await this.preferences.get({ key: fallbackKey })) || {}
+        }
+      }
+      const parsed = obj.value ? JSON.parse(obj.value) : null
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}
+    } catch (error) {
+      console.error('[LocalStorage] Failed to get RSS progress map', error)
+      return {}
+    }
+  }
+
+  async setRssProgressMap(userId, serverAddress, podcastId, map) {
+    if (!userId || !serverAddress || !podcastId) return
+    try {
+      await this.preferences.set({
+        key: this._rssProgressKey(userId, serverAddress, podcastId),
+        value: JSON.stringify(map || {})
+      })
+    } catch (error) {
+      console.error('[LocalStorage] Failed to set RSS progress map', error)
+    }
+  }
+
+  async saveRssEpisodeProgress(userId, serverAddress, podcastId, rssId, progressData = {}, nativeHttpOrOptions = null, maybeHttpOrOptions = null) {
+    if (!userId || !serverAddress || !podcastId || !rssId) return null
+
+    let nativeHttp = null
+    let options = {}
+    if (nativeHttpOrOptions && typeof nativeHttpOrOptions.post === 'function') {
+      nativeHttp = nativeHttpOrOptions
+      options = maybeHttpOrOptions && typeof maybeHttpOrOptions === 'object' ? maybeHttpOrOptions : {}
+    } else if (maybeHttpOrOptions && typeof maybeHttpOrOptions.post === 'function') {
+      options = nativeHttpOrOptions && typeof nativeHttpOrOptions === 'object' ? nativeHttpOrOptions : {}
+      nativeHttp = maybeHttpOrOptions
+    } else {
+      options = nativeHttpOrOptions && typeof nativeHttpOrOptions === 'object' ? nativeHttpOrOptions : {}
+    }
+
+    const immediate = Boolean(options.immediate || progressData.immediate)
+    const debounceMs = typeof options.debounceMs === 'number' && options.debounceMs >= 0 ? options.debounceMs : 5000
+
+    const currentTime = Number(progressData.currentTime)
+    const duration = Number(progressData.duration)
+    const lastUpdateMs = progressData.lastUpdate !== undefined && progressData.lastUpdate !== null ? Number(progressData.lastUpdate) : Date.now()
+
+    const incomingEntry = {
+      t: Number.isFinite(currentTime) ? Math.max(0, Math.round(currentTime)) : 0,
+      d: Number.isFinite(duration) ? Math.max(0, Math.round(duration)) : 0,
+      f: progressData.isFinished ? 1 : 0,
+      u: Number.isFinite(lastUpdateMs) ? Math.max(0, Math.floor(lastUpdateMs / 1000)) : Math.floor(Date.now() / 1000)
+    }
+
+    const localMap = await this.getRssProgressMap(userId, serverAddress, podcastId)
+    const existing = localMap[rssId]
+    const merged = { ...localMap }
+    if (!existing || incomingEntry.u >= (Number(existing.u) || 0)) {
+      merged[rssId] = incomingEntry
+    }
+
+    await this.setRssProgressMap(userId, serverAddress, podcastId, merged)
+
+    if (nativeHttp && typeof nativeHttp.post === 'function') {
+      const timerKey = this._rssProgressKey(userId, serverAddress, podcastId)
+      const postSnapshot = async () => {
+        try {
+          const latestMap = await this.getRssProgressMap(userId, serverAddress, podcastId)
+          const title = encodeRssProgressSnapshot(latestMap)
+          await nativeHttp.post(`/api/me/item/${podcastId}/bookmark`, {
+            time: RSS_PROGRESS_BOOKMARK_TIME,
+            title
+          })
+        } catch (err) {
+          // Non-fatal: local progress remains persisted
+        }
+      }
+
+      if (this._rssSyncTimers[timerKey]) {
+        clearTimeout(this._rssSyncTimers[timerKey])
+        delete this._rssSyncTimers[timerKey]
+      }
+
+      if (immediate) {
+        await postSnapshot()
+      } else {
+        const timer = setTimeout(() => {
+          delete this._rssSyncTimers[timerKey]
+          postSnapshot()
+        }, debounceMs)
+        if (timer && typeof timer.unref === 'function') {
+          timer.unref()
+        }
+        this._rssSyncTimers[timerKey] = timer
+      }
+    }
+
+    return merged
+  }
+
+  async hydrateRssProgressFromBookmarks(userId, serverAddress, user) {
+    if (!userId || !serverAddress || !user || !Array.isArray(user.bookmarks)) return []
+
+    const remoteByPodcast = {}
+    user.bookmarks.forEach((bm) => {
+      if (!bm || !bm.libraryItemId || typeof bm.title !== 'string' || !bm.title.startsWith(RSS_PROGRESS_BOOKMARK_PREFIX)) {
+        return
+      }
+      const decoded = decodeRssProgressSnapshot(bm.title)
+      if (!Object.keys(decoded).length) return
+      remoteByPodcast[bm.libraryItemId] = mergeRssProgressMaps(remoteByPodcast[bm.libraryItemId], decoded)
+    })
+
+    const hydratedEntries = []
+    const podcastIds = Object.keys(remoteByPodcast)
+    for (let i = 0; i < podcastIds.length; i++) {
+      const libraryItemId = podcastIds[i]
+      const remoteMap = remoteByPodcast[libraryItemId]
+      const localMap = await this.getRssProgressMap(userId, serverAddress, libraryItemId)
+      const mergedMap = mergeRssProgressMaps(localMap, remoteMap)
+      await this.setRssProgressMap(userId, serverAddress, libraryItemId, mergedMap)
+
+      Object.keys(mergedMap).forEach((rssId) => {
+        const entry = mergedMap[rssId]
+        const currentTime = Number(entry.t) || 0
+        const duration = Number(entry.d) || 0
+        const isFinished = Boolean(entry.f)
+        const progress = isFinished ? 1 : duration > 0 ? Math.min(1, Math.max(0, currentTime / duration)) : 0
+        const lastUpdate = (Number(entry.u) || 0) * 1000
+
+        hydratedEntries.push({
+          id: `local_stream_${libraryItemId}-${rssId}`,
+          localLibraryItemId: '',
+          libraryItemId,
+          episodeId: rssId,
+          currentTime,
+          duration,
+          progress,
+          isFinished,
+          lastUpdate
+        })
+      })
+    }
+
+    return hydratedEntries
   }
 }
 

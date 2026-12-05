@@ -19,6 +19,7 @@
 <script>
 import { CapacitorHttp } from '@capacitor/core'
 import { AbsLogger } from '@/plugins/capacitor'
+import { pickLatestProgress } from '@/utils/progressMerge'
 
 export default {
   data() {
@@ -236,6 +237,8 @@ export default {
       this.$store.commit('user/setAccessToken', serverConnectionConfig.token)
       this.$store.commit('user/setServerConnectionConfig', serverConnectionConfig)
 
+      await this.hydrateRssProgress(user)
+
       this.$socket.connect(serverConnectionConfig.address, serverConnectionConfig.token)
 
       AbsLogger.info({ tag: 'default', message: `attemptConnection: Successful connection to last saved server config (${serverConnectionConfig.name})` })
@@ -280,9 +283,30 @@ export default {
         await this.$store.dispatch('globals/loadLocalMediaProgress')
       }
     },
-    userUpdated(user) {
+    async hydrateRssProgress(user) {
+      if (!user?.id || !this.$localStore?.hydrateRssProgressFromBookmarks) return
+      const serverAddress = this.$store.getters['user/getServerAddress'] || this.$store.state.user.serverConnectionConfig?.address
+      if (!serverAddress) return
+      try {
+        const hydrated = await this.$localStore.hydrateRssProgressFromBookmarks(user.id, serverAddress, user)
+        if (Array.isArray(hydrated) && hydrated.length) {
+          hydrated.forEach((prog) => {
+            const existing = this.$store.getters['globals/getLocalMediaProgressByServerItemId'](prog.libraryItemId, prog.episodeId)
+            const latest = pickLatestProgress(existing, prog)
+            if (latest && latest !== existing) {
+              this.$store.commit('globals/updateLocalMediaProgress', latest)
+            }
+          })
+        }
+        await this.$store.dispatch('globals/loadLocalMediaProgress')
+      } catch (err) {
+        console.error('[default] Failed to hydrate RSS progress from bookmarks', err)
+      }
+    },
+    async userUpdated(user) {
       if (this.user?.id == user.id) {
         this.$store.commit('user/setUser', user)
+        await this.hydrateRssProgress(user)
       }
     },
     async userMediaProgressUpdated(payload) {
@@ -402,6 +426,11 @@ export default {
 
       if (this.$store.state.user.serverConnectionConfig) {
         AbsLogger.info({ tag: 'default', message: `mounted: Server connected, init libraries (${this.$store.getters['user/getServerConfigName']})` })
+        if (this.$store.state.user.user) {
+          await this.hydrateRssProgress(this.$store.state.user.user)
+        } else {
+          await this.$store.dispatch('globals/loadLocalMediaProgress')
+        }
         await this.initLibraries()
       } else {
         AbsLogger.info({ tag: 'default', message: `mounted: Server not connected, attempt connection` })

@@ -1,3 +1,5 @@
+import { pickLatestProgress } from '../utils/progressMerge.js'
+
 export const state = () => ({
   isModalOpen: false,
   itemDownloads: [],
@@ -92,8 +94,18 @@ export const getters = {
 
 export const actions = {
   async loadLocalMediaProgress({ state, commit }) {
-    const mediaProgress = await this.$db.getAllLocalMediaProgress()
-    commit('setLocalMediaProgress', mediaProgress)
+    const mediaProgress = (await this.$db.getAllLocalMediaProgress()) || []
+    const byId = new Map()
+    mediaProgress.forEach((lmp) => {
+      if (lmp && lmp.id) byId.set(lmp.id, lmp)
+    })
+    ;(state.localMediaProgress || []).forEach((existing) => {
+      if (existing && existing.id && existing.id.startsWith('local_stream_')) {
+        const dbEntry = byId.get(existing.id)
+        byId.set(existing.id, dbEntry ? pickLatestProgress(dbEntry, existing) : existing)
+      }
+    })
+    commit('setLocalMediaProgress', Array.from(byId.values()))
   }
 }
 

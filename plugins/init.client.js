@@ -384,6 +384,7 @@ export default ({ store, app }, inject) => {
     if (isActive) {
       console.log('[init.client] App became active, checking server network switch...')
       store.dispatch('checkServerNetworkSwitch')
+      store.dispatch('globals/loadLocalMediaProgress')
     }
   })
 }

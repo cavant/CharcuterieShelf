@@ -12,6 +12,7 @@
 import { AbsAudioPlayer, AbsLogger } from '@/plugins/capacitor'
 import { Dialog } from '@capacitor/dialog'
 import CellularPermissionHelpers from '@/mixins/cellularPermissionHelpers'
+import { pickLatestProgress } from '@/utils/progressMerge'
 
 export default {
   data() {
@@ -34,6 +35,7 @@ export default {
       onSleepTimerEndedListener: null,
       onSleepTimerSetListener: null,
       onMediaPlayerChangedListener: null,
+      onAppResumedListener: null,
       sleepInterval: null,
       currentEndOfChapterTime: 0,
       serverLibraryItemId: null,
@@ -205,13 +207,10 @@ export default {
       let startTime = payload.startTime
       if (startTime === undefined || startTime === null) {
         const userProg = this.$store.getters['user/getUserMediaProgress'](libraryItemId, episodeId)
-        if (userProg && !userProg.isFinished && userProg.currentTime > 0) {
-          startTime = userProg.currentTime
-        } else {
-          const localProg = this.$store.getters['globals/getLocalMediaProgressByServerItemId'](libraryItemId, episodeId)
-          if (localProg && !localProg.isFinished && localProg.currentTime > 0) {
-            startTime = localProg.currentTime
-          }
+        const localProg = this.$store.getters['globals/getLocalMediaProgressByServerItemId'](libraryItemId, episodeId)
+        const chosen = pickLatestProgress(userProg, localProg)
+        if (chosen && !chosen.isFinished && chosen.currentTime > 0) {
+          startTime = chosen.currentTime
         }
       }
       const startWhenReady = !payload.paused
@@ -307,6 +306,30 @@ export default {
     onLocalMediaProgressUpdate(localMediaProgress) {
       console.log('Got local media progress update', localMediaProgress.progress, JSON.stringify(localMediaProgress))
       this.$store.commit('globals/updateLocalMediaProgress', localMediaProgress)
+
+      if (localMediaProgress?.episodeId?.startsWith('rss_')) {
+        const userId = this.$store.state.user?.user?.id
+        const serverAddress = this.$store.getters['user/getServerAddress']
+        if (userId && serverAddress && localMediaProgress.libraryItemId && this.$localStore?.saveRssEpisodeProgress) {
+          this.$localStore.saveRssEpisodeProgress(
+            userId,
+            serverAddress,
+            localMediaProgress.libraryItemId,
+            localMediaProgress.episodeId,
+            {
+              currentTime: localMediaProgress.currentTime || 0,
+              duration: localMediaProgress.duration || 0,
+              isFinished: !!localMediaProgress.isFinished,
+              lastUpdate: localMediaProgress.lastUpdate || Date.now()
+            },
+            this.$nativeHttp,
+            { immediate: !!localMediaProgress.isFinished }
+          )
+        }
+      }
+    },
+    onAppResumed() {
+      this.$store.dispatch('globals/loadLocalMediaProgress')
     },
     onMediaPlayerChanged(data) {
       this.$store.commit('setMediaPlayer', data.value)
@@ -366,6 +389,9 @@ export default {
     },
     getLocalMediaProgressForCurrentSession() {
       if (!this.currentPlaybackSession) return null
+      if (this.currentPlaybackSession.playMethod === this.$constants.PlayMethod.DIRECTSTREAM) {
+        return this.$store.getters['globals/getLocalMediaProgressByServerItemId'](this.currentPlaybackSession.libraryItemId, this.currentPlaybackSession.episodeId)
+      }
       return this.$store.getters['globals/getLocalMediaProgressById'](this.currentPlaybackSession.localLibraryItem?.id, this.currentPlaybackSession.localEpisodeId)
     },
     /**
@@ -444,10 +470,25 @@ export default {
 
         await this.checkSyncServerProgressWithLocalProgress(localMediaProgress)
       } else {
+        const isDirectStream = this.currentPlaybackSession.playMethod === this.$constants.PlayMethod.DIRECTSTREAM
+        const localProg = isDirectStream ? this.getLocalMediaProgressForCurrentSession() : null
+
+        // RSS-only direct streams have no server progress endpoint; sync from local progress only
+        if (this.currentPlaybackSession.episodeId?.startsWith('rss_')) {
+          if (localProg && !this.$refs.audioPlayer?.isPlaying && Math.abs((localProg.currentTime || 0) - this.currentTime) > 1) {
+            this.$refs.audioPlayer.currentTime = localProg.currentTime
+            this.$refs.audioPlayer.timeupdate()
+          }
+          return
+        }
+
         // server item so fetch server media progress and update player time
         console.log('[AudioPlayerContainer] device visibility: checking server media progress for server media item open in player')
         const data = await this.getServerMediaProgressForCurrentSession()
         if (!data) return
+        if (isDirectStream && !(data.lastUpdate > (localProg?.lastUpdate || 0))) {
+          return
+        }
         if (!this.$refs.audioPlayer?.isPlaying) {
           console.log('[AudioPlayerContainer] device visibility: got server media progress', data.currentTime, 'last time in player is', this.currentTime)
           // Only seek if the difference is greater than 1 second
@@ -464,6 +505,7 @@ export default {
     this.onSleepTimerEndedListener = await AbsAudioPlayer.addListener('onSleepTimerEnded', this.onSleepTimerEnded)
     this.onSleepTimerSetListener = await AbsAudioPlayer.addListener('onSleepTimerSet', this.onSleepTimerSet)
     this.onMediaPlayerChangedListener = await AbsAudioPlayer.addListener('onMediaPlayerChanged', this.onMediaPlayerChanged)
+    this.onAppResumedListener = await AbsAudioPlayer.addListener('onAppResumed', this.onAppResumed)
 
     this.playbackSpeed = this.$store.getters['user/getUserSetting']('playbackRate')
     console.log(`[AudioPlayerContainer] Init Playback Speed: ${this.playbackSpeed}`)
@@ -483,6 +525,7 @@ export default {
     this.onSleepTimerEndedListener?.remove()
     this.onSleepTimerSetListener?.remove()
     this.onMediaPlayerChangedListener?.remove()
+    this.onAppResumedListener?.remove()
 
     this.$eventBus.$off('abs-ui-ready', this.onReady)
     this.$eventBus.$off('play-item', this.playLibraryItem)

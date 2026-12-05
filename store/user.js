@@ -72,7 +72,9 @@ export const getters = {
     },
   getUserBookmarksForItem: (state) => (libraryItemId) => {
     if (!state?.user?.bookmarks) return []
-    return state.user.bookmarks.filter((bm) => bm.libraryItemId === libraryItemId)
+    return state.user.bookmarks.filter(
+      (bm) => bm.libraryItemId === libraryItemId && bm.title !== 'cs_subscription' && !bm.title?.startsWith('cs_rss_v1:')
+    )
   },
   getUserSetting: (state) => (key) => {
     return state.settings?.[key] ?? null

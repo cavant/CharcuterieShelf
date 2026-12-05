@@ -77,6 +77,7 @@
 import { Dialog } from '@capacitor/dialog'
 import { AbsFileSystem, AbsDownloader } from '@/plugins/capacitor'
 import CellularPermissionHelpers from '@/mixins/cellularPermissionHelpers'
+import { pickLatestProgress } from '@/utils/progressMerge'
 
 export default {
   props: {
@@ -152,7 +153,9 @@ export default {
     },
     itemProgress() {
       if (this.isLocal) return this.$store.getters['globals/getLocalMediaProgressById'](this.libraryItemId, this.episode.id)
-      return this.$store.getters['user/getUserMediaProgress'](this.libraryItemId, this.episode.id)
+      const streamProg = this.episode?.id ? this.$store.getters['globals/getLocalMediaProgressByServerItemId'](this.libraryItemId, this.episode.id) : null
+      const serverProg = this.episode?.id ? this.$store.getters['user/getUserMediaProgress'](this.libraryItemId, this.episode.id) : null
+      return pickLatestProgress(this.localMediaProgress, streamProg, serverProg)
     },
     localMediaProgress() {
       if (this.isLocal) return this.$store.getters['globals/getLocalMediaProgressById'](this.libraryItemId, this.episode.id)

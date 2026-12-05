@@ -72,6 +72,7 @@ import { Dialog } from '@capacitor/dialog'
 import { AbsFileSystem, AbsDownloader } from '@/plugins/capacitor'
 import cellularPermissionHelpers from '@/mixins/cellularPermissionHelpers'
 import { parseDuration } from '@/utils/playbackUtils'
+import { pickLatestProgress } from '@/utils/progressMerge'
 
 export default {
   props: {
@@ -173,14 +174,15 @@ export default {
     },
     itemProgress() {
       if (this.isLocal) return this.$store.getters['globals/getLocalMediaProgressById'](this.libraryItemId, this.effectiveEpisodeId)
-      if (this.localEpisode && this.localLibraryItemId) {
-        const localProg = this.$store.getters['globals/getLocalMediaProgressById'](this.localLibraryItemId, this.localEpisode.id)
-        if (localProg) return localProg
-      }
-      if (this.episode?.id) {
-        return this.$store.getters['user/getUserMediaProgress'](this.libraryItemId, this.episode.id)
-      }
-      return null
+      const localDownloadedProg =
+        this.localEpisode && this.localLibraryItemId
+          ? this.$store.getters['globals/getLocalMediaProgressById'](this.localLibraryItemId, this.localEpisode.id)
+          : null
+      const localStreamProg = this.effectiveEpisodeId
+        ? this.$store.getters['globals/getLocalMediaProgressByServerItemId'](this.libraryItemId, this.effectiveEpisodeId)
+        : null
+      const serverProg = this.episode?.id ? this.$store.getters['user/getUserMediaProgress'](this.libraryItemId, this.episode.id) : null
+      return pickLatestProgress(localDownloadedProg, localStreamProg, serverProg)
     },
     localMediaProgress() {
       if (this.isLocal) return this.$store.getters['globals/getLocalMediaProgressById'](this.libraryItemId, this.effectiveEpisodeId)
@@ -198,9 +200,9 @@ export default {
     },
     timeRemaining() {
       if (this.streamIsPlaying) return 'Playing'
-      if (!this.itemProgressPercent) return this.durationSeconds ? this.$elapsedPretty(this.durationSeconds) : ''
       if (this.userIsFinished) return 'Finished'
-      var remaining = Math.floor(this.itemProgress.duration - this.itemProgress.currentTime)
+      if (!this.itemProgressPercent) return this.durationSeconds ? this.$elapsedPretty(this.durationSeconds) : ''
+      var remaining = Math.max(0, Math.floor((this.itemProgress.duration || this.durationSeconds || 0) - (this.itemProgress.currentTime || 0)))
       return `${this.$elapsedPretty(remaining)} left`
     },
     publishedAt() {
@@ -412,6 +414,8 @@ export default {
       await this.$hapticsImpact()
 
       this.isProcessingReadUpdate = true
+      const isRssEpisode = this.isRssOnly || Boolean(this.effectiveEpisodeId && String(this.effectiveEpisodeId).startsWith('rss_'))
+
       if (this.isLocal || this.localEpisode) {
         const isFinished = !this.userIsFinished
         const localLibraryItemId = this.isLocal ? this.libraryItemId : this.localLibraryItemId
@@ -428,9 +432,62 @@ export default {
           }
         }
         if (this.libraryItemId && this.effectiveEpisodeId && !this.isLocal) {
-          this.$nativeHttp
-            .patch(`/api/me/progress/${this.libraryItemId}/${this.effectiveEpisodeId}`, { isFinished })
-            .catch((e) => console.error('Failed to sync progress to server', e))
+          if (isRssEpisode) {
+            const userId = this.$store.state.user?.user?.id
+            const serverAddress = this.$store.getters['user/getServerAddress']
+            if (userId && serverAddress && this.$localStore?.saveRssEpisodeProgress) {
+              await this.$localStore.saveRssEpisodeProgress(
+                userId,
+                serverAddress,
+                this.libraryItemId,
+                this.effectiveEpisodeId,
+                {
+                  currentTime: isFinished ? 0 : this.itemProgress?.currentTime || 0,
+                  duration: this.durationSeconds || this.itemProgress?.duration || 0,
+                  isFinished,
+                  lastUpdate: Date.now()
+                },
+                { immediate: true },
+                this.$nativeHttp
+              )
+            }
+          } else {
+            this.$nativeHttp
+              .patch(`/api/me/progress/${this.libraryItemId}/${this.effectiveEpisodeId}`, { isFinished })
+              .catch((e) => console.error('Failed to sync progress to server', e))
+          }
+        }
+        this.isProcessingReadUpdate = false
+      } else if (isRssEpisode && this.effectiveEpisodeId) {
+        const isFinished = !this.userIsFinished
+        const now = Date.now()
+        const currentTime = isFinished ? 0 : this.itemProgress?.currentTime || 0
+        const duration = this.durationSeconds || this.itemProgress?.duration || 0
+
+        this.$store.commit('globals/updateLocalMediaProgress', {
+          id: 'local_stream_' + this.libraryItemId + '-' + this.effectiveEpisodeId,
+          localLibraryItemId: '',
+          libraryItemId: this.libraryItemId,
+          episodeId: this.effectiveEpisodeId,
+          duration,
+          currentTime,
+          progress: isFinished ? 1 : 0,
+          isFinished,
+          lastUpdate: now
+        })
+
+        const userId = this.$store.state.user?.user?.id
+        const serverAddress = this.$store.getters['user/getServerAddress']
+        if (userId && serverAddress && this.$localStore?.saveRssEpisodeProgress) {
+          await this.$localStore.saveRssEpisodeProgress(
+            userId,
+            serverAddress,
+            this.libraryItemId,
+            this.effectiveEpisodeId,
+            { currentTime, duration, isFinished, lastUpdate: now },
+            { immediate: true },
+            this.$nativeHttp
+          )
         }
         this.isProcessingReadUpdate = false
       } else if (this.effectiveEpisodeId) {
