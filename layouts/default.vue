@@ -283,11 +283,12 @@ export default {
         await this.$store.dispatch('globals/loadLocalMediaProgress')
       }
     },
-    async hydrateRssProgress(user) {
+    async hydrateRssProgress(user, { fromSocketUpdate = false } = {}) {
       if (!user?.id || !this.$localStore?.hydrateRssProgressFromBookmarks) return
       const serverAddress = this.$store.getters['user/getServerAddress'] || this.$store.state.user.serverConnectionConfig?.address
       if (!serverAddress) return
       try {
+        let didUpdate = false
         const hydrated = await this.$localStore.hydrateRssProgressFromBookmarks(user.id, serverAddress, user)
         if (Array.isArray(hydrated) && hydrated.length) {
           hydrated.forEach((prog) => {
@@ -295,10 +296,13 @@ export default {
             const latest = pickLatestProgress(existing, prog)
             if (latest && latest !== existing) {
               this.$store.commit('globals/updateLocalMediaProgress', latest)
+              didUpdate = true
             }
           })
         }
-        await this.$store.dispatch('globals/loadLocalMediaProgress')
+        if (!fromSocketUpdate || didUpdate) {
+          await this.$store.dispatch('globals/loadLocalMediaProgress')
+        }
       } catch (err) {
         console.error('[default] Failed to hydrate RSS progress from bookmarks', err)
       }
@@ -306,7 +310,7 @@ export default {
     async userUpdated(user) {
       if (this.user?.id == user.id) {
         this.$store.commit('user/setUser', user)
-        await this.hydrateRssProgress(user)
+        await this.hydrateRssProgress(user, { fromSocketUpdate: true })
       }
     },
     async userMediaProgressUpdated(payload) {

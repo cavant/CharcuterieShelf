@@ -100,23 +100,21 @@ export function decodeRssProgressSnapshot(title) {
 
 export function mergeRssProgressMaps(localMap, remoteMap) {
   const merged = {}
-  const applyMap = (source, overwriteOnTie) => {
+  const applyMap = (source) => {
     if (!source || typeof source !== 'object' || Array.isArray(source)) return
     Object.keys(source).forEach((rssId) => {
       if (!rssId) return
       const compact = toCompactEntry(source[rssId])
       if (!compact) return
       const existing = merged[rssId]
-      if (!existing) {
-        merged[rssId] = compact
-      } else if (compact.u > existing.u || (overwriteOnTie && compact.u === existing.u)) {
+      if (!existing || compact.u > existing.u) {
         merged[rssId] = compact
       }
     })
   }
 
-  applyMap(localMap, false)
-  applyMap(remoteMap, false)
+  applyMap(localMap)
+  applyMap(remoteMap)
   return merged
 }
 

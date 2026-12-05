@@ -530,6 +530,7 @@ export class LocalStorage {
     if (nativeHttp && typeof nativeHttp.post === 'function') {
       const timerKey = this._rssProgressKey(userId, serverAddress, podcastId)
       const postSnapshot = async () => {
+        if (this.vuexStore?.state?.user && this.vuexStore.state.user.user?.id !== userId) return
         try {
           const latestMap = await this.getRssProgressMap(userId, serverAddress, podcastId)
           const title = encodeRssProgressSnapshot(latestMap)

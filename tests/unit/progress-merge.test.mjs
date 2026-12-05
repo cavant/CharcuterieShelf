@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test, describe } from 'node:test';
 import { pickLatestProgress } from '../../utils/progressMerge.js';
+import { getters as globalsGetters } from '../../store/globals.js';
 
 describe('Frontend Progress Timestamp Merge (utils/progressMerge.js)', () => {
   test('ignores null, undefined, and invalid candidates and returns null if none valid', () => {
@@ -63,5 +64,46 @@ describe('Frontend Progress Timestamp Merge (utils/progressMerge.js)', () => {
 
     const resolved = pickLatestProgress(localDownloadedProg, localStreamProg, serverProg);
     assert.strictEqual(resolved, localStreamProg);
+  });
+
+  test('globals.getLocalMediaProgressByServerItemId picks latest among stale downloaded and newer local_stream_ entries', () => {
+    const staleDownloaded = {
+      id: 'local_lib1-local_ep1',
+      localLibraryItemId: 'local_lib1',
+      localEpisodeId: 'local_ep1',
+      libraryItemId: 'pod1',
+      episodeId: 'ep1',
+      currentTime: 120,
+      lastUpdate: 1000
+    };
+    const newerStream = {
+      id: 'local_stream_pod1-ep1',
+      localLibraryItemId: '',
+      libraryItemId: 'pod1',
+      episodeId: 'ep1',
+      currentTime: 950,
+      lastUpdate: 5000
+    };
+    const unrelated = {
+      id: 'local_stream_pod1-ep2',
+      libraryItemId: 'pod1',
+      episodeId: 'ep2',
+      currentTime: 50,
+      lastUpdate: 9999
+    };
+
+    const state = {
+      localMediaProgress: [staleDownloaded, unrelated, newerStream]
+    };
+
+    const selected = globalsGetters.getLocalMediaProgressByServerItemId(state)('pod1', 'ep1');
+    assert.strictEqual(selected, newerStream);
+
+    // Reverse: newer downloaded beats stale stream
+    const newerDownloaded = { ...staleDownloaded, currentTime: 1200, lastUpdate: 8000 };
+    const state2 = {
+      localMediaProgress: [newerStream, newerDownloaded]
+    };
+    assert.strictEqual(globalsGetters.getLocalMediaProgressByServerItemId(state2)('pod1', 'ep1'), newerDownloaded);
   });
 });

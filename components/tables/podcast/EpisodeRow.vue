@@ -416,94 +416,91 @@ export default {
       this.isProcessingReadUpdate = true
       const isRssEpisode = this.isRssOnly || Boolean(this.effectiveEpisodeId && String(this.effectiveEpisodeId).startsWith('rss_'))
 
-      if (this.isLocal || this.localEpisode) {
-        const isFinished = !this.userIsFinished
-        const localLibraryItemId = this.isLocal ? this.libraryItemId : this.localLibraryItemId
-        const localEpisodeId = this.isLocal ? this.effectiveEpisodeId : this.localEpisode.id
-        const payload = await this.$db.updateLocalMediaProgressFinished({ localLibraryItemId, localEpisodeId, isFinished })
-        console.log('toggleFinished payload', JSON.stringify(payload))
-        if (payload?.error) {
-          this.$toast.error(payload?.error || 'Unknown error')
-        } else {
-          const localMediaProgress = payload.localMediaProgress
-          console.log('toggleFinished localMediaProgress', JSON.stringify(localMediaProgress))
-          if (localMediaProgress) {
-            this.$store.commit('globals/updateLocalMediaProgress', localMediaProgress)
-          }
-        }
-        if (this.libraryItemId && this.effectiveEpisodeId && !this.isLocal) {
-          if (isRssEpisode) {
-            const userId = this.$store.state.user?.user?.id
-            const serverAddress = this.$store.getters['user/getServerAddress']
-            if (userId && serverAddress && this.$localStore?.saveRssEpisodeProgress) {
-              await this.$localStore.saveRssEpisodeProgress(
-                userId,
-                serverAddress,
-                this.libraryItemId,
-                this.effectiveEpisodeId,
-                {
-                  currentTime: isFinished ? 0 : this.itemProgress?.currentTime || 0,
-                  duration: this.durationSeconds || this.itemProgress?.duration || 0,
-                  isFinished,
-                  lastUpdate: Date.now()
-                },
-                { immediate: true },
-                this.$nativeHttp
-              )
-            }
+      try {
+        if (this.isLocal || this.localEpisode) {
+          const isFinished = !this.userIsFinished
+          const localLibraryItemId = this.isLocal ? this.libraryItemId : this.localLibraryItemId
+          const localEpisodeId = this.isLocal ? this.effectiveEpisodeId : this.localEpisode.id
+          const payload = await this.$db.updateLocalMediaProgressFinished({ localLibraryItemId, localEpisodeId, isFinished })
+          console.log('toggleFinished payload', JSON.stringify(payload))
+          if (payload?.error) {
+            this.$toast.error(payload?.error || 'Unknown error')
           } else {
-            this.$nativeHttp
-              .patch(`/api/me/progress/${this.libraryItemId}/${this.effectiveEpisodeId}`, { isFinished })
-              .catch((e) => console.error('Failed to sync progress to server', e))
+            const localMediaProgress = payload.localMediaProgress
+            console.log('toggleFinished localMediaProgress', JSON.stringify(localMediaProgress))
+            if (localMediaProgress) {
+              this.$store.commit('globals/updateLocalMediaProgress', localMediaProgress)
+            }
           }
-        }
-        this.isProcessingReadUpdate = false
-      } else if (isRssEpisode && this.effectiveEpisodeId) {
-        const isFinished = !this.userIsFinished
-        const now = Date.now()
-        const currentTime = isFinished ? 0 : this.itemProgress?.currentTime || 0
-        const duration = this.durationSeconds || this.itemProgress?.duration || 0
+          if (this.libraryItemId && this.effectiveEpisodeId && !this.isLocal) {
+            if (isRssEpisode) {
+              const userId = this.$store.state.user?.user?.id
+              const serverAddress = this.$store.getters['user/getServerAddress']
+              if (userId && serverAddress && this.$localStore?.saveRssEpisodeProgress) {
+                await this.$localStore.saveRssEpisodeProgress(
+                  userId,
+                  serverAddress,
+                  this.libraryItemId,
+                  this.effectiveEpisodeId,
+                  {
+                    currentTime: isFinished ? 0 : this.itemProgress?.currentTime || 0,
+                    duration: this.durationSeconds || this.itemProgress?.duration || 0,
+                    isFinished,
+                    lastUpdate: Date.now()
+                  },
+                  { immediate: true },
+                  this.$nativeHttp
+                )
+              }
+            } else {
+              this.$nativeHttp
+                .patch(`/api/me/progress/${this.libraryItemId}/${this.effectiveEpisodeId}`, { isFinished })
+                .catch((e) => console.error('Failed to sync progress to server', e))
+            }
+          }
+        } else if (isRssEpisode && this.effectiveEpisodeId) {
+          const isFinished = !this.userIsFinished
+          const now = Date.now()
+          const currentTime = isFinished ? 0 : this.itemProgress?.currentTime || 0
+          const duration = this.durationSeconds || this.itemProgress?.duration || 0
 
-        this.$store.commit('globals/updateLocalMediaProgress', {
-          id: 'local_stream_' + this.libraryItemId + '-' + this.effectiveEpisodeId,
-          localLibraryItemId: '',
-          libraryItemId: this.libraryItemId,
-          episodeId: this.effectiveEpisodeId,
-          duration,
-          currentTime,
-          progress: isFinished ? 1 : 0,
-          isFinished,
-          lastUpdate: now
-        })
+          this.$store.commit('globals/updateLocalMediaProgress', {
+            id: 'local_stream_' + this.libraryItemId + '-' + this.effectiveEpisodeId,
+            localLibraryItemId: '',
+            libraryItemId: this.libraryItemId,
+            episodeId: this.effectiveEpisodeId,
+            duration,
+            currentTime,
+            progress: isFinished ? 1 : 0,
+            isFinished,
+            lastUpdate: now
+          })
 
-        const userId = this.$store.state.user?.user?.id
-        const serverAddress = this.$store.getters['user/getServerAddress']
-        if (userId && serverAddress && this.$localStore?.saveRssEpisodeProgress) {
-          await this.$localStore.saveRssEpisodeProgress(
-            userId,
-            serverAddress,
-            this.libraryItemId,
-            this.effectiveEpisodeId,
-            { currentTime, duration, isFinished, lastUpdate: now },
-            { immediate: true },
-            this.$nativeHttp
-          )
+          const userId = this.$store.state.user?.user?.id
+          const serverAddress = this.$store.getters['user/getServerAddress']
+          if (userId && serverAddress && this.$localStore?.saveRssEpisodeProgress) {
+            await this.$localStore.saveRssEpisodeProgress(
+              userId,
+              serverAddress,
+              this.libraryItemId,
+              this.effectiveEpisodeId,
+              { currentTime, duration, isFinished, lastUpdate: now },
+              { immediate: true },
+              this.$nativeHttp
+            )
+          }
+        } else if (this.effectiveEpisodeId) {
+          const updatePayload = {
+            isFinished: !this.userIsFinished
+          }
+          await this.$nativeHttp
+            .patch(`/api/me/progress/${this.libraryItemId}/${this.effectiveEpisodeId}`, updatePayload)
+            .catch((error) => {
+              console.error('Failed', error)
+              this.$toast.error(`Failed to mark as ${updatePayload.isFinished ? 'Finished' : 'Not Finished'}`)
+            })
         }
-        this.isProcessingReadUpdate = false
-      } else if (this.effectiveEpisodeId) {
-        const updatePayload = {
-          isFinished: !this.userIsFinished
-        }
-        this.$nativeHttp
-          .patch(`/api/me/progress/${this.libraryItemId}/${this.effectiveEpisodeId}`, updatePayload)
-          .catch((error) => {
-            console.error('Failed', error)
-            this.$toast.error(`Failed to mark as ${updatePayload.isFinished ? 'Finished' : 'Not Finished'}`)
-          })
-          .finally(() => {
-            this.isProcessingReadUpdate = false
-          })
-      } else {
+      } finally {
         this.isProcessingReadUpdate = false
       }
     }

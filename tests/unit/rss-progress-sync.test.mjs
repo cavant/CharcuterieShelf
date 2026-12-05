@@ -29,16 +29,19 @@ class MemoryPreferencesAdapter {
   }
 }
 
-function createStore(serverConfig = null) {
+function createStore(serverConfig = null, userId = 'u1') {
   const vuexStore = {
     state: {
       user: {
+        user: userId ? { id: userId } : null,
         serverConnectionConfig: serverConfig
       }
     }
   };
   const adapter = new MemoryPreferencesAdapter();
-  return new LocalStorage(vuexStore, adapter);
+  const store = new LocalStorage(vuexStore, adapter);
+  store._vuexStore = vuexStore;
+  return store;
 }
 
 describe('Hybrid RSS Progress Sync Utilities (utils/rssProgressSync.js)', () => {
@@ -257,6 +260,32 @@ describe('LocalStorage RSS Progress Persistence & Bookmark Isolation (plugins/lo
     assert.deepStrictEqual(decodeRssProgressSnapshot(posts[0].data.title), {
       rss_a: { t: 20, d: 500, f: 0, u: 1002 }
     });
+  });
+
+  test('saveRssEpisodeProgress skips debounced HTTP POST if user logs out before timer fires', async () => {
+    const store = createStore(null, 'u1');
+    const posts = [];
+    const mockHttp = {
+      post: async (url, data) => {
+        posts.push({ url, data });
+        return { url, data };
+      }
+    };
+
+    await store.saveRssEpisodeProgress(
+      'u1',
+      'https://abs.example.com',
+      'pod-1',
+      'rss_a',
+      { currentTime: 45, duration: 500, isFinished: false, lastUpdate: 1005000 },
+      mockHttp,
+      { debounceMs: 25 }
+    );
+
+    // Simulate logout before debounce timer fires
+    store._vuexStore.state.user.user = null;
+    await new Promise((r) => setTimeout(r, 60));
+    assert.strictEqual(posts.length, 0, 'Must not fire bookmark POST after user logout');
   });
 
   test('hydrateRssProgressFromBookmarks merges remote and local maps and returns LocalMediaProgress entries', async () => {

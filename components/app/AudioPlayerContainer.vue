@@ -204,18 +204,29 @@ export default {
       await AbsLogger.info({ tag: 'AudioPlayerContainer', message: `playLibraryItem: Received play request for library item ${payload.libraryItemId} ${payload.episodeId ? `episode ${payload.episodeId}` : ''}` })
       const libraryItemId = payload.libraryItemId
       const episodeId = payload.episodeId
+      const isLocal = libraryItemId.startsWith('local')
+      const serverLibraryItemId = payload.serverLibraryItemId || null
+      const serverEpisodeId = payload.serverEpisodeId || null
+
       let startTime = payload.startTime
       if (startTime === undefined || startTime === null) {
-        const userProg = this.$store.getters['user/getUserMediaProgress'](libraryItemId, episodeId)
-        const localProg = this.$store.getters['globals/getLocalMediaProgressByServerItemId'](libraryItemId, episodeId)
-        const chosen = pickLatestProgress(userProg, localProg)
+        let chosen = null
+        if (isLocal) {
+          const localDirectProg = this.$store.getters['globals/getLocalMediaProgressById'](libraryItemId, episodeId)
+          const serverProg = serverLibraryItemId ? this.$store.getters['user/getUserMediaProgress'](serverLibraryItemId, serverEpisodeId) : null
+          const localStreamProg = serverLibraryItemId ? this.$store.getters['globals/getLocalMediaProgressByServerItemId'](serverLibraryItemId, serverEpisodeId) : null
+          chosen = pickLatestProgress(localDirectProg, serverProg, localStreamProg)
+        } else {
+          const userProg = this.$store.getters['user/getUserMediaProgress'](libraryItemId, episodeId)
+          const localProg = this.$store.getters['globals/getLocalMediaProgressByServerItemId'](libraryItemId, episodeId)
+          chosen = pickLatestProgress(userProg, localProg)
+        }
         if (chosen && !chosen.isFinished && chosen.currentTime > 0) {
           startTime = chosen.currentTime
         }
       }
       const startWhenReady = !payload.paused
 
-      const isLocal = libraryItemId.startsWith('local')
       if (!isLocal) {
         const hasPermission = await this.checkCellularPermission('streaming')
         if (!hasPermission) {
@@ -223,11 +234,6 @@ export default {
           return
         }
       }
-
-      // When playing local library item and can also play this item from the server
-      //   then store the server library item id so it can be used if a cast is made
-      const serverLibraryItemId = payload.serverLibraryItemId || null
-      const serverEpisodeId = payload.serverEpisodeId || null
 
       if (isLocal && this.$store.state.isCasting) {
         const { value } = await Dialog.confirm({
@@ -367,6 +373,7 @@ export default {
       const libraryItemId = this.currentPlaybackSession?.libraryItemId
       const episodeId = this.currentPlaybackSession?.episodeId
       if (!libraryItemId) return null
+      if (episodeId && String(episodeId).startsWith('rss_')) return null
 
       if (this.$refs.audioPlayer?.isCheckingServerProgress) {
         console.log('[AudioPlayerContainer] getServerMediaProgressForCurrentSession: already checking server progress')
@@ -475,9 +482,8 @@ export default {
 
         // RSS-only direct streams have no server progress endpoint; sync from local progress only
         if (this.currentPlaybackSession.episodeId?.startsWith('rss_')) {
-          if (localProg && !this.$refs.audioPlayer?.isPlaying && Math.abs((localProg.currentTime || 0) - this.currentTime) > 1) {
-            this.$refs.audioPlayer.currentTime = localProg.currentTime
-            this.$refs.audioPlayer.timeupdate()
+          if (localProg && !localProg.isFinished && !this.$refs.audioPlayer?.isPlaying && Math.abs((localProg.currentTime || 0) - this.currentTime) > 1) {
+            this.$refs.audioPlayer.seek(localProg.currentTime)
           }
           return
         }

@@ -85,10 +85,11 @@ export const getters = {
   getLocalMediaProgressByServerItemId:
     (state) =>
     (libraryItemId, episodeId = null) => {
-      return state.localMediaProgress.find((lmp) => {
+      const matches = state.localMediaProgress.filter((lmp) => {
         if (episodeId != null && lmp.episodeId != episodeId) return false
         return lmp.libraryItemId == libraryItemId
       })
+      return pickLatestProgress(...matches)
     }
 }
 
