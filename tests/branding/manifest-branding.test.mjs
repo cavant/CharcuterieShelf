@@ -51,10 +51,16 @@ describe('Application ID, Branding & Native Manifest Integrity', () => {
     );
   });
 
-  test('Release signing configuration references release-key.jks', () => {
+  test('Release signing configuration is externalized without hardcoded passwords', () => {
     assert.ok(
-      buildGradle.includes('release-key.jks'),
-      'build.gradle release signingConfig must reference release-key.jks'
+      buildGradle.includes('RELEASE_STORE_FILE') || buildGradle.includes('keystore.properties'),
+      'build.gradle release signingConfig must support externalized signing (RELEASE_STORE_FILE or keystore.properties)'
+    );
+    assert.ok(
+      !buildGradle.includes("storePassword 'charcuterieshelf'") &&
+      !buildGradle.includes("keyPassword 'charcuterieshelf'") &&
+      !buildGradle.includes("?: 'charcuterieshelf'"),
+      'build.gradle must not contain hardcoded charcuterieshelf signing passwords'
     );
   });
 
@@ -116,6 +122,12 @@ describe('Application ID, Branding & Native Manifest Integrity', () => {
       'READ_EXTERNAL_STORAGE must declare android:maxSdkVersion="32" for Play Store compliance'
     );
 
+    // Disable Android Auto Backup to protect local tokens and media state
+    assert.ok(
+      manifestXml.includes('android:allowBackup="false"'),
+      'AndroidManifest.xml must set android:allowBackup="false"'
+    );
+
     // MediaBrowserService for automotive and playback
     assert.ok(
       manifestXml.includes('android.media.browse.MediaBrowserService'),
@@ -154,6 +166,29 @@ describe('Application ID, Branding & Native Manifest Integrity', () => {
       assert.ok(
         fs.existsSync(path.resolve(assetPath)),
         `Required asset "${assetPath}" does not exist`
+      );
+    }
+  });
+
+  test('.gitignore ignores keystores, signing properties, service accounts, and agent artifacts', () => {
+    const gitignorePath = path.resolve('.gitignore');
+    const gitignoreLines = fs.readFileSync(gitignorePath, 'utf8')
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line && !line.startsWith('#'));
+
+    const requiredEntries = [
+      'android/app/release-key.jks',
+      'android/keystore.properties',
+      'android/play-service-account.json',
+      '.superpowers/',
+      'artifacts/'
+    ];
+
+    for (const entry of requiredEntries) {
+      assert.ok(
+        gitignoreLines.includes(entry),
+        `.gitignore must ignore "${entry}"`
       );
     }
   });

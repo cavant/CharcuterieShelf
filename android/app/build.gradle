@@ -50,18 +50,30 @@ android {
   }
   signingConfigs {
     release {
-      if (project.hasProperty('RELEASE_STORE_FILE') && file(project.property('RELEASE_STORE_FILE')).exists()) {
-        storeFile file(project.property('RELEASE_STORE_FILE'))
-        storePassword project.findProperty('RELEASE_STORE_PASSWORD') ?: 'charcuterieshelf'
-        keyAlias project.findProperty('RELEASE_KEY_ALIAS') ?: 'charcuterieshelf'
-        keyPassword project.findProperty('RELEASE_KEY_PASSWORD') ?: 'charcuterieshelf'
-        v1SigningEnabled true
-        v2SigningEnabled true
-      } else if (file('release-key.jks').exists()) {
-        storeFile file('release-key.jks')
-        storePassword 'charcuterieshelf'
-        keyAlias 'charcuterieshelf'
-        keyPassword 'charcuterieshelf'
+      def keystorePropsFile = rootProject.file('keystore.properties')
+      def keystoreProps = new java.util.Properties()
+      if (keystorePropsFile.exists()) {
+        keystorePropsFile.withInputStream { keystoreProps.load(it) }
+      }
+
+      def storeFilePath = keystoreProps.getProperty('storeFile')?.trim()
+        ?: project.findProperty('RELEASE_STORE_FILE')?.toString()?.trim()
+        ?: System.getenv('RELEASE_STORE_FILE')?.trim()
+      def storePass = keystoreProps.getProperty('storePassword')
+        ?: project.findProperty('RELEASE_STORE_PASSWORD')?.toString()
+        ?: System.getenv('RELEASE_STORE_PASSWORD')
+      def aliasName = keystoreProps.getProperty('keyAlias')?.trim()
+        ?: project.findProperty('RELEASE_KEY_ALIAS')?.toString()?.trim()
+        ?: System.getenv('RELEASE_KEY_ALIAS')?.trim()
+      def keyPass = keystoreProps.getProperty('keyPassword')
+        ?: project.findProperty('RELEASE_KEY_PASSWORD')?.toString()
+        ?: System.getenv('RELEASE_KEY_PASSWORD')
+
+      if (storeFilePath && storePass && aliasName && keyPass && file(storeFilePath).exists()) {
+        storeFile file(storeFilePath)
+        storePassword storePass
+        keyAlias aliasName
+        keyPassword keyPass
         v1SigningEnabled true
         v2SigningEnabled true
       }

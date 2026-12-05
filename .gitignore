@@ -99,3 +99,11 @@ audiobookshelf-app-master.zip
 *service-account*.json
 play-service-account.json
 android/play-service-account.json
+
+# Release signing keystore & credentials
+android/app/release-key.jks
+android/keystore.properties
+
+# AI agent working directories & artifacts
+.superpowers/
+artifacts/
