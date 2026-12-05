@@ -10,6 +10,7 @@
 const fs = require('fs');
 const path = require('path');
 
+// KEEP IN SYNC WITH utils/semverUtils.js (CJS copy for Node 20 CI compatibility; e.g., cs: 4 in Task 10).
 const STAGE_RANKS = {
   dev: 1,
   alpha: 2,
@@ -19,6 +20,8 @@ const STAGE_RANKS = {
   preview: 4,
   rc: 5
 };
+
+const SEMVER_RE = /^v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 
 function parseSemver(ver) {
   if (!ver) return { major: 0, minor: 0, patch: 0, pre: null, preTag: '', preNum: 0, raw: '' };
@@ -73,21 +76,42 @@ function compareCoreTuple(a, b) {
   return 0;
 }
 
+function validateChannel(channel) {
+  if (channel !== 'beta' && channel !== 'stable') {
+    throw new Error(`Unsupported channel "${channel}". Expected "beta" or "stable".`);
+  }
+}
+
+function validateSemverString(value, label) {
+  const trimmed = String(value).trim();
+  if (!SEMVER_RE.test(trimmed)) {
+    throw new Error(`Invalid ${label}: "${value}"`);
+  }
+  return trimmed;
+}
+
+function escapeRegExp(str) {
+  return String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 /**
  * Compute the next monotonically increasing CharcuterieShelf version.
  * Emits `-beta` or `-beta.N` prerelease suffixes compatible with `utils/semverUtils.js`.
  */
 function computeNextForkVersion(currentForkVer, upstreamTag, channel = 'beta') {
-  if (channel !== 'beta' && channel !== 'stable') {
-    throw new Error(`Unsupported channel "${channel}". Expected "beta" or "stable".`);
-  }
-  if (!currentForkVer || !/^\d+\.\d+\.\d+/.test(String(currentForkVer).replace(/^v/, '').trim())) {
+  validateChannel(channel);
+  if (!currentForkVer || typeof currentForkVer !== 'string') {
     throw new Error(`Invalid currentForkVer: "${currentForkVer}"`);
   }
+  validateSemverString(currentForkVer, 'currentForkVer');
 
   const c = parseSemver(currentForkVer);
-  const hasUpstream = Boolean(upstreamTag && String(upstreamTag).trim());
-  const u = hasUpstream ? parseSemver(upstreamTag) : null;
+  const hasUpstream = upstreamTag !== null && upstreamTag !== undefined && upstreamTag !== '';
+  let u = null;
+  if (hasUpstream) {
+    const validatedUpstream = validateSemverString(upstreamTag, 'upstreamTag');
+    u = parseSemver(validatedUpstream);
+  }
 
   let next;
   if (u && compareCoreTuple(u, c) > 0) {
@@ -110,12 +134,14 @@ function computeNextForkVersion(currentForkVer, upstreamTag, channel = 'beta') {
 }
 
 /**
- * Prepend `newVersion` to the `options:` list of a specific GitHub Issue Form dropdown (`id: <dropdownId>`).
+ * Prepend `newVersion` (or move it to the top if already listed) in the `options:` list
+ * of a specific GitHub Issue Form dropdown (`id: <dropdownId>`).
  */
 function prependIssueTemplateVersion(content, dropdownId, newVersion) {
   const eol = content.includes('\r\n') ? '\r\n' : '\n';
   const lines = content.split(/\r?\n/);
-  const idPattern = new RegExp(`^\\s*id:\\s*${dropdownId}\\s*$`);
+  const escapedId = escapeRegExp(dropdownId);
+  const idPattern = new RegExp(`^\\s*id:\\s*(?:'${escapedId}'|"${escapedId}"|${escapedId})\\s*$`);
   const idIndex = lines.findIndex((line) => idPattern.test(line));
   if (idIndex === -1) {
     throw new Error(`Could not find dropdown "id: ${dropdownId}" in issue template.`);
@@ -133,24 +159,32 @@ function prependIssueTemplateVersion(content, dropdownId, newVersion) {
     throw new Error(`Could not find "options:" block for dropdown "id: ${dropdownId}".`);
   }
 
+  const optionsLineIndent = (lines[optionsIndex].match(/^(\s*)/) || ['', ''])[1].length;
   const firstOptionLine = lines[optionsIndex + 1] || '';
   const indentMatch = firstOptionLine.match(/^(\s*)-\s+/);
-  const optionIndent = indentMatch ? indentMatch[1] : '        ';
+  const optionIndent = indentMatch ? indentMatch[1] : `${' '.repeat(optionsLineIndent + 2)}`;
   const newEntry = `${optionIndent}- '${newVersion}'`;
 
-  // Collect existing options in this dropdown block to avoid duplicate entries
-  let alreadyExists = false;
+  let existingIndex = -1;
   for (let i = optionsIndex + 1; i < lines.length; i++) {
     const line = lines[i];
-    if (!line.startsWith(optionIndent) && line.trim() !== '') break;
+    if (line.trim() === '') continue;
+    const lineIndent = (line.match(/^(\s*)/) || ['', ''])[1].length;
+    if (lineIndent <= optionsLineIndent) break;
     const valMatch = line.match(/^\s*-\s+['"]?([^'"]+)['"]?\s*$/);
     if (valMatch && valMatch[1] === newVersion) {
-      alreadyExists = true;
+      existingIndex = i;
       break;
     }
   }
 
-  if (!alreadyExists) {
+  if (existingIndex === optionsIndex + 1) {
+    // Already at top; normalize quoting if needed
+    lines[existingIndex] = newEntry;
+  } else {
+    if (existingIndex !== -1) {
+      lines.splice(existingIndex, 1);
+    }
     lines.splice(optionsIndex + 1, 0, newEntry);
   }
 
@@ -170,8 +204,14 @@ function writeFileAtomic(filePath, content) {
  */
 function applyVersionBump(options = {}) {
   const rootDir = options.rootDir ? path.resolve(options.rootDir) : path.resolve(__dirname, '..');
-  const upstream = options.upstream ? String(options.upstream).trim() : null;
-  const channel = options.channel || 'beta';
+  const channel = options.channel !== undefined && options.channel !== null ? options.channel : 'beta';
+  validateChannel(channel);
+
+  let upstream = null;
+  if (options.upstream !== undefined && options.upstream !== null) {
+    upstream = validateSemverString(options.upstream, 'upstream');
+  }
+
   const bumpCode = Boolean(options.bumpCode);
   const dryRun = Boolean(options.dryRun);
 
@@ -194,11 +234,8 @@ function applyVersionBump(options = {}) {
   const previousVersionCode = parseInt(codeMatch[1], 10);
 
   let nextVersion;
-  if (options.version) {
-    const cleaned = String(options.version).replace(/^v/, '').trim();
-    if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(cleaned)) {
-      throw new Error(`Invalid explicit --version "${options.version}"`);
-    }
+  if (options.version !== undefined && options.version !== null) {
+    const cleaned = validateSemverString(options.version, 'explicit --version').replace(/^v/, '');
     nextVersion = cleaned;
   } else {
     nextVersion = computeNextForkVersion(previousVersion, upstream, channel);
@@ -251,6 +288,13 @@ function applyVersionBump(options = {}) {
   };
 }
 
+function readFlagValue(argv, index, flagName) {
+  if (index + 1 >= argv.length || argv[index + 1] === '' || argv[index + 1].startsWith('--')) {
+    throw new Error(`Missing value for ${flagName}`);
+  }
+  return argv[index + 1];
+}
+
 function parseCliArgs(argv) {
   const opts = {
     upstream: null,
@@ -270,23 +314,33 @@ function parseCliArgs(argv) {
     } else if (arg === '--dry-run') {
       opts.dryRun = true;
     } else if (arg === '--upstream') {
-      if (i + 1 >= argv.length) throw new Error('Missing value for --upstream');
-      opts.upstream = argv[++i];
+      opts.upstream = readFlagValue(argv, i, '--upstream');
+      i++;
     } else if (arg.startsWith('--upstream=')) {
-      opts.upstream = arg.slice('--upstream='.length);
+      const val = arg.slice('--upstream='.length).trim();
+      if (!val) throw new Error('Missing value for --upstream');
+      opts.upstream = val;
     } else if (arg === '--version') {
-      if (i + 1 >= argv.length) throw new Error('Missing value for --version');
-      opts.version = argv[++i];
+      opts.version = readFlagValue(argv, i, '--version');
+      i++;
     } else if (arg.startsWith('--version=')) {
-      opts.version = arg.slice('--version='.length);
+      const val = arg.slice('--version='.length).trim();
+      if (!val) throw new Error('Missing value for --version');
+      opts.version = val;
     } else if (arg === '--channel') {
-      if (i + 1 >= argv.length) throw new Error('Missing value for --channel');
-      opts.channel = argv[++i];
+      opts.channel = readFlagValue(argv, i, '--channel');
+      i++;
     } else if (arg.startsWith('--channel=')) {
-      opts.channel = arg.slice('--channel='.length);
+      const val = arg.slice('--channel='.length).trim();
+      if (!val) throw new Error('Missing value for --channel');
+      opts.channel = val;
     } else {
       throw new Error(`Unknown argument: ${arg}`);
     }
+  }
+
+  if (!opts.help) {
+    validateChannel(opts.channel);
   }
 
   return opts;
@@ -314,5 +368,6 @@ module.exports = {
   isNewerVersion,
   computeNextForkVersion,
   applyVersionBump,
-  parseCliArgs
+  parseCliArgs,
+  prependIssueTemplateVersion
 };

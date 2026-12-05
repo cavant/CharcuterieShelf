@@ -5,7 +5,34 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { isNewerVersion } from '../../utils/semverUtils.js';
-import { computeNextForkVersion, applyVersionBump, parseCliArgs } from '../../scripts/bump-version.js';
+import {
+  computeNextForkVersion,
+  applyVersionBump,
+  parseCliArgs,
+  prependIssueTemplateVersion
+} from '../../scripts/bump-version.js';
+
+function createTempWorkspace(lineEnding = '\n') {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cs-bump-test-'));
+  fs.mkdirSync(path.join(tmpDir, 'android/app'), { recursive: true });
+  fs.mkdirSync(path.join(tmpDir, '.github/ISSUE_TEMPLATE'), { recursive: true });
+
+  const files = [
+    'package.json',
+    'android/app/build.gradle',
+    '.github/ISSUE_TEMPLATE/bug_report.yml',
+    '.github/ISSUE_TEMPLATE/feature_request.yml',
+    '.upstream-base'
+  ];
+
+  for (const rel of files) {
+    const raw = fs.readFileSync(path.resolve(rel), 'utf8').replace(/\r\n/g, '\n');
+    const converted = lineEnding === '\r\n' ? raw.replace(/\n/g, '\r\n') : raw;
+    fs.writeFileSync(path.join(tmpDir, rel), converted, 'utf8');
+  }
+
+  return tmpDir;
+}
 
 describe('Version Bump Utility (computeNextForkVersion & applyVersionBump)', () => {
   test('increments fork patch monotonically when upstream has same or older major.minor (beta)', () => {
@@ -54,7 +81,15 @@ describe('Version Bump Utility (computeNextForkVersion & applyVersionBump)', () 
     assert.strictEqual(computeNextForkVersion('0.14.19-beta', '', 'stable'), '0.14.19');
   });
 
-  test('parseCliArgs parses --upstream, --version, --channel, --bump-code, and --dry-run', () => {
+  test('rejects invalid or malformed currentForkVer and upstreamTag values', () => {
+    assert.throws(() => computeNextForkVersion('1.2.3foo', 'v0.14.3-beta', 'beta'), /Invalid currentForkVer/);
+    assert.throws(() => computeNextForkVersion('not-semver', null, 'beta'), /Invalid currentForkVer/);
+    assert.throws(() => computeNextForkVersion('0.14.19-beta', 'not-a-tag', 'beta'), /Invalid upstreamTag/);
+    assert.throws(() => computeNextForkVersion('0.14.19-beta', 'v0.14.3beta_bad', 'beta'), /Invalid upstreamTag/);
+    assert.throws(() => computeNextForkVersion('0.14.19-beta', '   ', 'beta'), /Invalid upstreamTag/);
+  });
+
+  test('parseCliArgs parses valid flags and rejects empty values or invalid channels', () => {
     const parsed = parseCliArgs([
       '--upstream', 'v0.15.0-beta',
       '--channel', 'beta',
@@ -69,11 +104,22 @@ describe('Version Bump Utility (computeNextForkVersion & applyVersionBump)', () 
 
     const explicit = parseCliArgs(['--version=0.14.25-beta']);
     assert.strictEqual(explicit.version, '0.14.25-beta');
+
+    assert.throws(() => parseCliArgs(['--channel=']), /Missing value for --channel/);
+    assert.throws(() => parseCliArgs(['--version=']), /Missing value for --version/);
+    assert.throws(() => parseCliArgs(['--upstream=']), /Missing value for --upstream/);
+    assert.throws(() => parseCliArgs(['--channel', '']), /Missing value for --channel/);
+    assert.throws(() => parseCliArgs(['--version', '--bump-code']), /Missing value for --version/);
+    assert.throws(
+      () => parseCliArgs(['--version', '0.14.20-beta', '--channel=invalid']),
+      /Unsupported channel/
+    );
   });
 
-  test('CLI --dry-run reports planned bump without mutating workspace files', () => {
+  test('CLI --dry-run reports planned bump without mutating workspace files or .upstream-base', () => {
     const pkgBefore = fs.readFileSync(path.resolve('package.json'), 'utf8');
     const gradleBefore = fs.readFileSync(path.resolve('android/app/build.gradle'), 'utf8');
+    const upstreamBaseBefore = fs.readFileSync(path.resolve('.upstream-base'), 'utf8');
     const bugBefore = fs.readFileSync(path.resolve('.github/ISSUE_TEMPLATE/bug_report.yml'), 'utf8');
     const featBefore = fs.readFileSync(path.resolve('.github/ISSUE_TEMPLATE/feature_request.yml'), 'utf8');
 
@@ -98,28 +144,14 @@ describe('Version Bump Utility (computeNextForkVersion & applyVersionBump)', () 
 
     assert.strictEqual(fs.readFileSync(path.resolve('package.json'), 'utf8'), pkgBefore);
     assert.strictEqual(fs.readFileSync(path.resolve('android/app/build.gradle'), 'utf8'), gradleBefore);
+    assert.strictEqual(fs.readFileSync(path.resolve('.upstream-base'), 'utf8'), upstreamBaseBefore);
     assert.strictEqual(fs.readFileSync(path.resolve('.github/ISSUE_TEMPLATE/bug_report.yml'), 'utf8'), bugBefore);
     assert.strictEqual(fs.readFileSync(path.resolve('.github/ISSUE_TEMPLATE/feature_request.yml'), 'utf8'), featBefore);
   });
 
   test('applyVersionBump atomically updates all target files in an isolated temp workspace', () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cs-bump-test-'));
+    const tmpDir = createTempWorkspace('\n');
     try {
-      fs.mkdirSync(path.join(tmpDir, 'android/app'), { recursive: true });
-      fs.mkdirSync(path.join(tmpDir, '.github/ISSUE_TEMPLATE'), { recursive: true });
-
-      fs.copyFileSync(path.resolve('package.json'), path.join(tmpDir, 'package.json'));
-      fs.copyFileSync(path.resolve('android/app/build.gradle'), path.join(tmpDir, 'android/app/build.gradle'));
-      fs.copyFileSync(
-        path.resolve('.github/ISSUE_TEMPLATE/bug_report.yml'),
-        path.join(tmpDir, '.github/ISSUE_TEMPLATE/bug_report.yml')
-      );
-      fs.copyFileSync(
-        path.resolve('.github/ISSUE_TEMPLATE/feature_request.yml'),
-        path.join(tmpDir, '.github/ISSUE_TEMPLATE/feature_request.yml')
-      );
-      fs.writeFileSync(path.join(tmpDir, '.upstream-base'), 'v0.14.0-beta\n', 'utf8');
-
       const result = applyVersionBump({
         rootDir: tmpDir,
         upstream: 'v0.15.0-beta',
@@ -141,17 +173,85 @@ describe('Version Bump Utility (computeNextForkVersion & applyVersionBump)', () 
       const updatedUpstreamBase = fs.readFileSync(path.join(tmpDir, '.upstream-base'), 'utf8');
       assert.strictEqual(updatedUpstreamBase, 'v0.15.0-beta\n');
 
-      const updatedBug = fs.readFileSync(path.join(tmpDir, '.github/ISSUE_TEMPLATE/bug_report.yml'), 'utf8');
+      const updatedBug = fs.readFileSync(path.join(tmpDir, '.github/ISSUE_TEMPLATE/bug_report.yml'), 'utf8').replace(/\r\n/g, '\n');
       assert.ok(updatedBug.includes("options:\n        - '0.15.0-beta.1'\n"));
       assert.ok(updatedBug.includes("        - '0.14.14-beta'"));
-      // Ensure confirm-check dropdown options were not modified
       assert.ok(updatedBug.includes("id: confirm-check\n    attributes:\n      label: I have verified that the bug is not already reported in open issues\n      multiple: false\n      options:\n        - 'Yes'"));
 
-      const updatedFeat = fs.readFileSync(path.join(tmpDir, '.github/ISSUE_TEMPLATE/feature_request.yml'), 'utf8');
+      const updatedFeat = fs.readFileSync(path.join(tmpDir, '.github/ISSUE_TEMPLATE/feature_request.yml'), 'utf8').replace(/\r\n/g, '\n');
       assert.ok(updatedFeat.includes("id: version\n    attributes:\n      label: Current App Version You Use\n      multiple: false\n      options:\n        - '0.15.0-beta.1'\n"));
       assert.ok(updatedFeat.includes("        - '0.14.14-beta'"));
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
+  });
+
+  test('applyVersionBump preserves CRLF vs LF line endings across templates, package.json, and gradle', () => {
+    const tmpCrlf = createTempWorkspace('\r\n');
+    const tmpLf = createTempWorkspace('\n');
+    try {
+      applyVersionBump({ rootDir: tmpCrlf, upstream: 'v0.15.0-beta', bumpCode: true });
+      for (const rel of ['package.json', 'android/app/build.gradle', '.github/ISSUE_TEMPLATE/bug_report.yml', '.github/ISSUE_TEMPLATE/feature_request.yml']) {
+        const content = fs.readFileSync(path.join(tmpCrlf, rel), 'utf8');
+        assert.ok(content.includes('\r\n'), `${rel} should preserve CRLF`);
+        assert.strictEqual(content.replace(/\r\n/g, '').includes('\n'), false, `${rel} should not introduce bare LF`);
+      }
+
+      applyVersionBump({ rootDir: tmpLf, upstream: 'v0.15.0-beta', bumpCode: true });
+      for (const rel of ['package.json', 'android/app/build.gradle', '.github/ISSUE_TEMPLATE/bug_report.yml', '.github/ISSUE_TEMPLATE/feature_request.yml']) {
+        const content = fs.readFileSync(path.join(tmpLf, rel), 'utf8');
+        assert.strictEqual(content.includes('\r\n'), false, `${rel} should preserve LF`);
+        assert.ok(content.includes('\n'), `${rel} should contain LF`);
+      }
+    } finally {
+      fs.rmSync(tmpCrlf, { recursive: true, force: true });
+      fs.rmSync(tmpLf, { recursive: true, force: true });
+    }
+  });
+
+  test('applyVersionBump supports explicit --version, omitting --upstream, omitting --bump-code, and rejects invalid inputs', () => {
+    const tmpDir = createTempWorkspace('\n');
+    try {
+      const result = applyVersionBump({
+        rootDir: tmpDir,
+        version: 'v0.14.99',
+        bumpCode: false,
+        dryRun: false
+      });
+
+      assert.strictEqual(result.nextVersion, '0.14.99');
+      assert.strictEqual(result.nextVersionCode, result.previousVersionCode);
+      assert.strictEqual(result.updatedFiles.includes('.upstream-base'), false);
+      assert.strictEqual(fs.readFileSync(path.join(tmpDir, '.upstream-base'), 'utf8'), 'v0.14.0-beta\n');
+
+      assert.throws(
+        () => applyVersionBump({ rootDir: tmpDir, version: '0.14.20', channel: 'invalid' }),
+        /Unsupported channel/
+      );
+      assert.throws(
+        () => applyVersionBump({ rootDir: tmpDir, upstream: 'bad-tag' }),
+        /Invalid upstream/
+      );
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  test('prependIssueTemplateVersion handles quoted IDs, regex metacharacters, sibling boundary, and moves existing entries to top', () => {
+    const sample = [
+      'body:',
+      '  - type: dropdown',
+      '    id: "app.version[1]"',
+      '    attributes:',
+      '      options:',
+      "        - '0.14.14-beta'",
+      "        - '0.14.13-beta'",
+      '    validations:',
+      '      required: true'
+    ].join('\n');
+
+    const moved = prependIssueTemplateVersion(sample, 'app.version[1]', '0.14.13-beta');
+    assert.ok(moved.includes("options:\n        - '0.14.13-beta'\n        - '0.14.14-beta'\n    validations:"));
+    assert.strictEqual(moved.match(/0\.14\.13-beta/g).length, 1);
   });
 });
