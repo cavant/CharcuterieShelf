@@ -91,6 +91,27 @@ describe('sanitizeHtml WebView XSS Sanitizer', () => {
     );
   });
 
+  test('parseEpisodeDescription prevents attribute breakout when href contains unescaped > and <', () => {
+    const payload = '<a href="https://example.com/?x=>01:23<img src=x onerror=alert(1)>">Click</a>';
+    const result = parseEpisodeDescription(payload, (s) => s);
+    assert.strictEqual(result, payload);
+    assert.ok(!result.includes('data-time'), 'Must not inject time-marker span inside quoted href attribute');
+    assert.ok(!result.includes('<span class="time-marker'), 'Must not break out of href attribute');
+
+    const withFragmentAndGtAttr =
+      '<a title="jump>now" href="#01:23"><b>01:23</b></a> and <a href="https://example.com/?a=>02:00">Link 03:00</a>';
+    const cleanResult = parseEpisodeDescription(withFragmentAndGtAttr);
+    assert.ok(
+      cleanResult.includes('<span class="time-marker cursor-pointer text-blue-400 hover:text-blue-300" data-time="83"><b>01:23</b></span>'),
+      `Expected fragment link with > in prior attribute to convert cleanly: ${cleanResult}`
+    );
+    assert.ok(
+      cleanResult.includes('<span class="time-marker cursor-pointer text-blue-400 hover:text-blue-300" data-time="180">03:00</span>'),
+      `Expected text node timestamp after quoted > href to convert: ${cleanResult}`
+    );
+    assert.ok(!cleanResult.includes('data-time="120"'), 'Must not convert 02:00 inside href');
+  });
+
   test('strips javascript:, data:, and vbscript: href schemes while preserving safe http/https/mailto links', () => {
     const jsHref = sanitizeHtml('<a href="javascript:alert(1)">Click</a>');
     assert.ok(!jsHref.toLowerCase().includes('javascript:'));

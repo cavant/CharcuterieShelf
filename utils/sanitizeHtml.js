@@ -115,6 +115,24 @@ function parseAttributes(attrString) {
   return attrs
 }
 
+function findTagEnd(html, startPos) {
+  let pos = startPos
+  const len = html.length
+  let quote = null
+  while (pos < len) {
+    const ch = html[pos]
+    if (quote) {
+      if (ch === quote) quote = null
+    } else if (ch === '"' || ch === "'") {
+      quote = ch
+    } else if (ch === '>') {
+      return pos
+    }
+    pos++
+  }
+  return -1
+}
+
 function sanitizeHtmlNodeFallback(rawHtml) {
   let html = rawHtml
 
@@ -187,26 +205,15 @@ function sanitizeHtmlNodeFallback(rawHtml) {
 
     // Find closing '>' while respecting quoted attributes
     const attrStart = pos
-    let quote = null
-    while (pos < len) {
-      const ch = html[pos]
-      if (quote) {
-        if (ch === quote) quote = null
-      } else if (ch === '"' || ch === "'") {
-        quote = ch
-      } else if (ch === '>') {
-        break
-      }
-      pos++
-    }
+    const tagEnd = findTagEnd(html, pos)
 
-    if (pos >= len) {
+    if (tagEnd === -1) {
       // Unclosed tag at EOF: drop
       break
     }
 
-    const attrString = html.slice(attrStart, pos)
-    i = pos + 1
+    const attrString = html.slice(attrStart, tagEnd)
+    i = tagEnd + 1
 
     if (!ALLOWED_TAGS.has(tagName)) {
       continue
@@ -274,6 +281,175 @@ function convertTimestampToSeconds(time) {
   return timeParts.reduce((acc, part) => acc * 60 + part, 0)
 }
 
+function findMatchingAnchorClose(html, startPos) {
+  let pos = startPos
+  const len = html.length
+  while (pos < len) {
+    const lt = html.indexOf('<', pos)
+    if (lt === -1) return null
+    const next = html[lt + 1]
+    if (!next || !/[a-zA-Z/!?]/.test(next)) {
+      pos = lt + 1
+      continue
+    }
+    if (next === '!' || next === '?') {
+      const end = html.indexOf('>', lt + 2)
+      if (end === -1) return null
+      pos = end + 1
+      continue
+    }
+    const isClosing = next === '/'
+    let namePos = isClosing ? lt + 2 : lt + 1
+    if (namePos >= len || !/[a-zA-Z]/.test(html[namePos])) {
+      pos = lt + 1
+      continue
+    }
+    const nameStart = namePos
+    while (namePos < len && /[a-zA-Z0-9-]/.test(html[namePos])) namePos++
+    const tagName = html.slice(nameStart, namePos).toLowerCase()
+    if (namePos < len && !/[\s/>]/.test(html[namePos])) {
+      pos = lt + 1
+      continue
+    }
+    const tagEnd = findTagEnd(html, namePos)
+    if (tagEnd === -1) return null
+    if (isClosing && tagName === 'a') {
+      return { closeStart: lt, closeEnd: tagEnd }
+    }
+    pos = tagEnd + 1
+  }
+  return null
+}
+
+function extractFragmentTimeMarkerLinks(description, sanitizer, markerSpans, nonce, singleTimeRegex) {
+  let out = ''
+  let i = 0
+  const len = description.length
+
+  while (i < len) {
+    const lt = description.indexOf('<', i)
+    if (lt === -1) {
+      out += description.slice(i)
+      break
+    }
+
+    if (lt > i) {
+      out += description.slice(i, lt)
+    }
+
+    const next = description[lt + 1]
+    if (!next || !/[a-zA-Z/!?]/.test(next)) {
+      out += '<'
+      i = lt + 1
+      continue
+    }
+
+    if (next === '!' || next === '?') {
+      const end = description.indexOf('>', lt + 2)
+      if (end === -1) {
+        out += description.slice(lt)
+        break
+      }
+      out += description.slice(lt, end + 1)
+      i = end + 1
+      continue
+    }
+
+    const isClosing = next === '/'
+    let namePos = isClosing ? lt + 2 : lt + 1
+    if (namePos >= len || !/[a-zA-Z]/.test(description[namePos])) {
+      out += '<'
+      i = lt + 1
+      continue
+    }
+
+    const nameStart = namePos
+    while (namePos < len && /[a-zA-Z0-9-]/.test(description[namePos])) namePos++
+    const tagName = description.slice(nameStart, namePos).toLowerCase()
+    if (namePos < len && !/[\s/>]/.test(description[namePos])) {
+      out += '<'
+      i = lt + 1
+      continue
+    }
+
+    const tagEnd = findTagEnd(description, namePos)
+    if (tagEnd === -1) {
+      out += description.slice(lt)
+      break
+    }
+
+    if (!isClosing && tagName === 'a') {
+      const attrString = description.slice(namePos, tagEnd)
+      const attrs = parseAttributes(attrString)
+      const rawHref = attrs.href
+      const decodedHref = rawHref ? decodeHtmlEntities(rawHref).trim() : ''
+      const hrefTimeMatch = decodedHref.startsWith('#') ? decodedHref.match(singleTimeRegex) : null
+
+      if (hrefTimeMatch) {
+        const closeMatch = findMatchingAnchorClose(description, tagEnd + 1)
+        if (closeMatch) {
+          const innerHtml = description.slice(tagEnd + 1, closeMatch.closeStart)
+          const safeInner = sanitizer(innerHtml)
+          const innerTimeMatch = safeInner.match(singleTimeRegex)
+          const seekTimeInSeconds = convertTimestampToSeconds((innerTimeMatch || hrefTimeMatch)[0])
+          const placeholder = `TIMEMARKER_${nonce}_${markerSpans.length}_TOKEN`
+          markerSpans.push(`<span class="time-marker cursor-pointer text-blue-400 hover:text-blue-300" data-time="${seekTimeInSeconds}">${safeInner}</span>`)
+          out += placeholder
+          i = closeMatch.closeEnd + 1
+          continue
+        }
+      }
+    }
+
+    out += description.slice(lt, tagEnd + 1)
+    i = tagEnd + 1
+  }
+
+  return out
+}
+
+function replaceTextTimestamps(safeHtml, timeMarkerRegex) {
+  let out = ''
+  let i = 0
+  const len = safeHtml.length
+
+  const replaceInText = (text) =>
+    text.replace(timeMarkerRegex, (match) => {
+      const seekTimeInSeconds = convertTimestampToSeconds(match)
+      return `<span class="time-marker cursor-pointer text-blue-400 hover:text-blue-300" data-time="${seekTimeInSeconds}">${match}</span>`
+    })
+
+  while (i < len) {
+    const lt = safeHtml.indexOf('<', i)
+    if (lt === -1) {
+      out += replaceInText(safeHtml.slice(i))
+      break
+    }
+
+    if (lt > i) {
+      out += replaceInText(safeHtml.slice(i, lt))
+    }
+
+    const next = safeHtml[lt + 1]
+    if (!next || !/[a-zA-Z/!?]/.test(next)) {
+      out += '<'
+      i = lt + 1
+      continue
+    }
+
+    const tagEnd = findTagEnd(safeHtml, lt + 1)
+    if (tagEnd === -1) {
+      out += safeHtml.slice(lt)
+      break
+    }
+
+    out += safeHtml.slice(lt, tagEnd + 1)
+    i = tagEnd + 1
+  }
+
+  return out
+}
+
 /**
  * Sanitizes an episode description and converts timestamp links (`<a href="#01:23">`)
  * and plain-text timestamps (`01:23` / `1:02:03`) into clickable `.time-marker` spans
@@ -297,34 +473,9 @@ export function parseEpisodeDescription(description, sanitizer = sanitizeHtml) {
   }
 
   const markerSpans = []
-  const withPlaceholders = description.replace(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi, (fullMatch, attrString, innerHtml) => {
-    const attrs = parseAttributes(attrString)
-    const rawHref = attrs.href
-    if (!rawHref) return fullMatch
-
-    const decodedHref = decodeHtmlEntities(rawHref).trim()
-    if (!decodedHref.startsWith('#')) return fullMatch
-
-    const hrefTimeMatch = decodedHref.match(singleTimeRegex)
-    if (!hrefTimeMatch) return fullMatch
-
-    const safeInner = sanitizer(innerHtml)
-    const innerTimeMatch = safeInner.match(singleTimeRegex)
-    const seekTimeInSeconds = convertTimestampToSeconds((innerTimeMatch || hrefTimeMatch)[0])
-    const placeholder = `TIMEMARKER_${nonce}_${markerSpans.length}_TOKEN`
-    markerSpans.push(`<span class="time-marker cursor-pointer text-blue-400 hover:text-blue-300" data-time="${seekTimeInSeconds}">${safeInner}</span>`)
-    return placeholder
-  })
-
+  const withPlaceholders = extractFragmentTimeMarkerLinks(description, sanitizer, markerSpans, nonce, singleTimeRegex)
   const safeHtml = sanitizer(withPlaceholders)
-
-  const withTextMarkers = safeHtml.replace(/(<[^>]+>)|([^<]+)/g, (segment, tag, text) => {
-    if (tag) return tag
-    return text.replace(timeMarkerRegex, (match) => {
-      const seekTimeInSeconds = convertTimestampToSeconds(match)
-      return `<span class="time-marker cursor-pointer text-blue-400 hover:text-blue-300" data-time="${seekTimeInSeconds}">${match}</span>`
-    })
-  })
+  const withTextMarkers = replaceTextTimestamps(safeHtml, timeMarkerRegex)
 
   if (!markerSpans.length) {
     return withTextMarkers
