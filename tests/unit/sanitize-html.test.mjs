@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test, describe } from 'node:test';
-import { sanitizeHtml } from '../../utils/sanitizeHtml.js';
+import { sanitizeHtml, parseEpisodeDescription } from '../../utils/sanitizeHtml.js';
 
 describe('sanitizeHtml WebView XSS Sanitizer', () => {
   test('returns empty string for null, undefined, and non-string inputs', () => {
@@ -51,6 +51,46 @@ describe('sanitizeHtml WebView XSS Sanitizer', () => {
     assert.ok(entityJsHref.includes('Trap'));
   });
 
+  test('handles out-of-range numeric HTML entities without throwing RangeError', () => {
+    const outOfRangeDec = sanitizeHtml('<a href="https://example.com/&#9999999;">Link</a>');
+    assert.ok(outOfRangeDec.includes('href="https://example.com/'));
+
+    const outOfRangeHex = sanitizeHtml('<a href="&#xdeadbeef;javascript:alert(1)">Hex</a>');
+    assert.ok(!outOfRangeHex.toLowerCase().includes('href='));
+
+    const zeroEntity = sanitizeHtml('<a href="java&#0;script:alert(1)">Zero</a>');
+    assert.ok(!zeroEntity.toLowerCase().includes('href='));
+  });
+
+  test('parseEpisodeDescription preserves time-marker links and plain timestamps without mutating URLs', () => {
+    const html =
+      '<p>Chapters: <a href="#01:23" onclick="alert(1)"><img src=x onerror="alert(2)"><b>01:23</b></a>, ' +
+      'plus watch <a href="https://example.com/video?t=12:34">intro 02:00</a> and listen at 1:02:03.</p>' +
+      '<script>alert(9)</script>';
+
+    const result = parseEpisodeDescription(html);
+    assert.ok(!result.includes('<script>'));
+    assert.ok(!result.includes('<img'));
+    assert.ok(!result.includes('onclick'));
+    assert.ok(!result.includes('onerror'));
+    assert.ok(
+      result.includes('<span class="time-marker cursor-pointer text-blue-400 hover:text-blue-300" data-time="83"><b>01:23</b></span>'),
+      `Expected #01:23 anchor to convert to .time-marker span: ${result}`
+    );
+    assert.ok(
+      result.includes('href="https://example.com/video?t=12:34"'),
+      `Expected external URL timestamp t=12:34 inside href to stay intact: ${result}`
+    );
+    assert.ok(
+      result.includes('<span class="time-marker cursor-pointer text-blue-400 hover:text-blue-300" data-time="120">02:00</span>'),
+      `Expected text timestamp 02:00 to convert: ${result}`
+    );
+    assert.ok(
+      result.includes('<span class="time-marker cursor-pointer text-blue-400 hover:text-blue-300" data-time="3723">1:02:03</span>'),
+      `Expected HH:MM:SS timestamp 1:02:03 to convert: ${result}`
+    );
+  });
+
   test('strips javascript:, data:, and vbscript: href schemes while preserving safe http/https/mailto links', () => {
     const jsHref = sanitizeHtml('<a href="javascript:alert(1)">Click</a>');
     assert.ok(!jsHref.toLowerCase().includes('javascript:'));
@@ -61,6 +101,18 @@ describe('sanitizeHtml WebView XSS Sanitizer', () => {
 
     const dataHref = sanitizeHtml('<a href="data:text/html,<script>alert(1)</script>">Data</a>');
     assert.ok(!dataHref.toLowerCase().includes('data:'));
+
+    const vbsHref = sanitizeHtml('<a href="vbscript:msgbox(1)">VBS</a>');
+    assert.ok(!vbsHref.toLowerCase().includes('vbscript:'));
+    assert.ok(!vbsHref.toLowerCase().includes('href='));
+    assert.ok(vbsHref.includes('VBS'));
+
+    const firstWins = sanitizeHtml('<a href="javascript:alert(1)" href="https://safe.test">Dup</a>');
+    assert.ok(!firstWins.toLowerCase().includes('href='), 'HTML5 first-wins must reject duplicate href bypass');
+
+    const safeTarget = sanitizeHtml('<a href="https://example.com" target="_top">BadTarget</a>');
+    assert.ok(!safeTarget.includes('target='), 'Non-_blank target must be stripped');
+    assert.ok(safeTarget.includes('rel="noopener noreferrer"'));
 
     const httpsLink = sanitizeHtml('<a href="https://example.com/ep?id=1&lang=en" target="_blank">Episode</a>');
     assert.ok(httpsLink.includes('href="https://example.com/ep?id=1&amp;lang=en"') || httpsLink.includes('href="https://example.com/ep?id=1&lang=en"'));

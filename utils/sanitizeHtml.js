@@ -14,16 +14,17 @@ function isSafeHref(rawHref) {
   return ALLOWED_LINK_SCHEMES.some((scheme) => normalized.startsWith(scheme))
 }
 
+function decodeCodePoint(code) {
+  if (!Number.isFinite(code) || code <= 0 || code > 0x10ffff) {
+    return '\uFFFD'
+  }
+  return String.fromCodePoint(code)
+}
+
 function decodeHtmlEntities(str) {
   return str
-    .replace(/&#x([0-9a-f]+);?/gi, (_, hex) => {
-      const code = parseInt(hex, 16)
-      return Number.isFinite(code) && code > 0 ? String.fromCodePoint(code) : ''
-    })
-    .replace(/&#(\d+);?/g, (_, dec) => {
-      const code = parseInt(dec, 10)
-      return Number.isFinite(code) && code > 0 ? String.fromCodePoint(code) : ''
-    })
+    .replace(/&#x([0-9a-f]+);?/gi, (_, hex) => decodeCodePoint(parseInt(hex, 16)))
+    .replace(/&#(\d+);?/g, (_, dec) => decodeCodePoint(parseInt(dec, 10)))
     .replace(/&amp;/gi, '&')
     .replace(/&lt;/gi, '<')
     .replace(/&gt;/gi, '>')
@@ -46,15 +47,23 @@ function ensureDomPurifyConfigured() {
   }
 
   DOMPurify.addHook('afterSanitizeAttributes', (node) => {
-    if (node.tagName === 'A') {
-      const href = node.getAttribute('href')
-      if (href && isSafeHref(href)) {
-        node.setAttribute('rel', 'noopener noreferrer')
-      } else {
-        node.removeAttribute('href')
+    if (node.tagName !== 'A') {
+      node.removeAttribute('href')
+      node.removeAttribute('target')
+      node.removeAttribute('rel')
+      return
+    }
+
+    const href = node.getAttribute('href')
+    if (href && isSafeHref(href)) {
+      node.setAttribute('rel', 'noopener noreferrer')
+      if (node.getAttribute('target') !== '_blank') {
         node.removeAttribute('target')
-        node.removeAttribute('rel')
       }
+    } else {
+      node.removeAttribute('href')
+      node.removeAttribute('target')
+      node.removeAttribute('rel')
     }
   })
 
@@ -62,7 +71,7 @@ function ensureDomPurifyConfigured() {
 }
 
 function parseAttributes(attrString) {
-  const attrs = {}
+  const attrs = Object.create(null)
   if (!attrString) return attrs
 
   let i = 0
@@ -98,7 +107,9 @@ function parseAttributes(attrString) {
       }
     }
 
-    attrs[name] = value
+    if (!Object.prototype.hasOwnProperty.call(attrs, name)) {
+      attrs[name] = value
+    }
   }
 
   return attrs
@@ -256,6 +267,71 @@ export function sanitizeHtml(rawHtml) {
   }
 
   return sanitizeHtmlNodeFallback(rawHtml)
+}
+
+function convertTimestampToSeconds(time) {
+  const timeParts = time.split(':').map(Number)
+  return timeParts.reduce((acc, part) => acc * 60 + part, 0)
+}
+
+/**
+ * Sanitizes an episode description and converts timestamp links (`<a href="#01:23">`)
+ * and plain-text timestamps (`01:23` / `1:02:03`) into clickable `.time-marker` spans
+ * without mutating HTML tag attributes (such as `href="https://...?t=12:34"`).
+ *
+ * @param {string} description
+ * @param {(html: string) => string} [sanitizer]
+ * @returns {string}
+ */
+export function parseEpisodeDescription(description, sanitizer = sanitizeHtml) {
+  if (typeof description !== 'string' || !description) {
+    return ''
+  }
+
+  const timeMarkerRegex = /\b\d{1,2}:\d{1,2}(?::\d{1,2})?\b/g
+  const singleTimeRegex = /\b\d{1,2}:\d{1,2}(?::\d{1,2})?\b/
+
+  let nonce = Math.random().toString(36).slice(2)
+  while (description.includes(nonce)) {
+    nonce += Math.random().toString(36).slice(2)
+  }
+
+  const markerSpans = []
+  const withPlaceholders = description.replace(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi, (fullMatch, attrString, innerHtml) => {
+    const attrs = parseAttributes(attrString)
+    const rawHref = attrs.href
+    if (!rawHref) return fullMatch
+
+    const decodedHref = decodeHtmlEntities(rawHref).trim()
+    if (!decodedHref.startsWith('#')) return fullMatch
+
+    const hrefTimeMatch = decodedHref.match(singleTimeRegex)
+    if (!hrefTimeMatch) return fullMatch
+
+    const safeInner = sanitizer(innerHtml)
+    const innerTimeMatch = safeInner.match(singleTimeRegex)
+    const seekTimeInSeconds = convertTimestampToSeconds((innerTimeMatch || hrefTimeMatch)[0])
+    const placeholder = `TIMEMARKER_${nonce}_${markerSpans.length}_TOKEN`
+    markerSpans.push(`<span class="time-marker cursor-pointer text-blue-400 hover:text-blue-300" data-time="${seekTimeInSeconds}">${safeInner}</span>`)
+    return placeholder
+  })
+
+  const safeHtml = sanitizer(withPlaceholders)
+
+  const withTextMarkers = safeHtml.replace(/(<[^>]+>)|([^<]+)/g, (segment, tag, text) => {
+    if (tag) return tag
+    return text.replace(timeMarkerRegex, (match) => {
+      const seekTimeInSeconds = convertTimestampToSeconds(match)
+      return `<span class="time-marker cursor-pointer text-blue-400 hover:text-blue-300" data-time="${seekTimeInSeconds}">${match}</span>`
+    })
+  })
+
+  if (!markerSpans.length) {
+    return withTextMarkers
+  }
+
+  const placeholderRegex = new RegExp(`TIMEMARKER_${nonce}_(\\d+)_TOKEN`, 'g')
+  return withTextMarkers.replace(placeholderRegex, (_, idxStr) => markerSpans[Number(idxStr)] || '')
 }
 
 export default sanitizeHtml
