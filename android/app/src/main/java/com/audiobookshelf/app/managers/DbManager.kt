@@ -293,6 +293,13 @@ class DbManager {
         }
       }
     }
+
+    getPlaybackSessions().forEach { session ->
+      if (session.episodeId?.startsWith("rss_") == true) {
+        Log.d(tag, "cleanLocalMediaProgress: Removing orphaned RSS-only playback session ${session.id}")
+        removePlaybackSession(session.id)
+      }
+    }
   }
 
   fun saveMediaItemHistory(mediaItemHistory: MediaItemHistory) {

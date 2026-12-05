@@ -95,7 +95,7 @@ class PlaybackSession(
   val progress: Double
     get() {
       val total = getTotalDuration()
-      return if (total <= 0.0 || !currentTime.isFinite()) 0.0 else (currentTime / total).coerceIn(0.0, 1.0)
+      return if (!total.isFinite() || total <= 0.0 || !currentTime.isFinite()) 0.0 else (currentTime / total).coerceIn(0.0, 1.0)
     }
   @get:JsonIgnore
   val mediaItemId

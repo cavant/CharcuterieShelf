@@ -331,8 +331,10 @@ class AbsAudioPlayer : Plugin() {
 
       Handler(Looper.getMainLooper()).post {
         playerNotificationService.mediaProgressSyncer.stop {
-          PlayerListener.lazyIsPlaying = false
-          playerNotificationService.preparePlayer(session, playWhenReady, playbackRate)
+          Handler(Looper.getMainLooper()).post {
+            PlayerListener.lazyIsPlaying = false
+            playerNotificationService.preparePlayer(session, playWhenReady, playbackRate)
+          }
         }
       }
       return call.resolve(JSObject(jacksonMapper.writeValueAsString(session)))

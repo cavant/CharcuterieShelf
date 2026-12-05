@@ -45,6 +45,12 @@ describe('Native Android Podcast Progress Sync Pipeline Contracts', () => {
       fnBody.includes('local_stream_') && fnBody.includes('saveLocalMediaProgress') && fnBody.includes('.delete('),
       'cleanLocalMediaProgress must migrate legacy direct-stream entries to local_stream_ key and delete old key'
     );
+    assert.ok(
+      fnBody.includes('getPlaybackSessions') &&
+        fnBody.includes('startsWith("rss_")') &&
+        fnBody.includes('removePlaybackSession'),
+      'cleanLocalMediaProgress must prune orphaned RSS-only playbackSession entries'
+    );
   });
 
   test('PlaybackSession defines isRssOnlyEpisode, local_stream_ prefix for non-local progress, and zero-duration guard', () => {
@@ -68,9 +74,11 @@ describe('Native Android Podcast Progress Sync Pipeline Contracts', () => {
     assert.ok(progressGetterMatch, 'PlaybackSession must define progress getter');
     assert.ok(
       progressGetterMatch[0].includes('getTotalDuration()') &&
+        progressGetterMatch[0].includes('!total.isFinite()') &&
         progressGetterMatch[0].includes('<= 0.0') &&
+        progressGetterMatch[0].includes('!currentTime.isFinite()') &&
         progressGetterMatch[0].includes('coerceIn(0.0, 1.0)'),
-      'PlaybackSession.progress must guard against getTotalDuration() <= 0.0 and clamp to [0.0, 1.0]'
+      'PlaybackSession.progress must guard against !total.isFinite(), getTotalDuration() <= 0.0, and !currentTime.isFinite(), and clamp to [0.0, 1.0]'
     );
   });
 
@@ -88,6 +96,11 @@ describe('Native Android Podcast Progress Sync Pipeline Contracts', () => {
       prepareBody.includes('getLocalMediaProgress("local_stream_$progressId")') &&
         prepareBody.includes('getLocalMediaProgress(progressId)'),
       'prepareLibraryItem must look up "local_stream_$progressId" first with legacy fallback to progressId'
+    );
+    assert.match(
+      prepareBody,
+      /mediaProgressSyncer\.stop\s*\{\s*Handler\(Looper\.getMainLooper\(\)\)\.post\s*\{[\s\S]*?preparePlayer\(session,\s*playWhenReady,\s*playbackRate\)/,
+      'prepareLibraryItem direct-stream stop callback must post preparePlayer to Looper.getMainLooper()'
     );
 
     const resumeBody = extractFunctionBody(src, /override\s+fun\s+handleOnResume\s*\(/);
@@ -165,7 +178,8 @@ describe('Native Android Podcast Progress Sync Pipeline Contracts', () => {
     );
     assert.ok(
       syncBody.includes('isRssOnlyEpisode') &&
-        syncBody.includes('saveLocalProgress(session, forceFinished)') || syncBody.includes('saveLocalProgress(it, forceFinished)'),
+        (syncBody.includes('saveLocalProgress(session, forceFinished)') ||
+          syncBody.includes('saveLocalProgress(it, forceFinished)')),
       'sync must handle isRssOnlyEpisode locally via saveLocalProgress(..., forceFinished)'
     );
     const rssBranchStart = syncBody.indexOf('isRssOnlyEpisode');
@@ -208,6 +222,49 @@ describe('Native Android Podcast Progress Sync Pipeline Contracts', () => {
         saveLocalBody.includes('updateFromPlaybackSession(playbackSession, forceFinished)') &&
         saveLocalBody.includes('!it.progress.isFinite()'),
       'saveLocalProgress must forward forceFinished to updateFromPlaybackSession and guard !it.progress.isFinite()'
+    );
+
+    const postCallbackBody = extractFunctionBody(src, /fun\s+postCallback\s*\(/);
+    assert.ok(
+      postCallbackBody.includes('Looper.getMainLooper()') && postCallbackBody.includes('Handler(Looper.getMainLooper()).post'),
+      'MediaProgressSyncer.postCallback must marshal callbacks onto Looper.getMainLooper()'
+    );
+    assert.ok(
+      src.includes('private var sessionGeneration: Long = 0L'),
+      'MediaProgressSyncer must track sessionGeneration'
+    );
+    const startBody = extractFunctionBody(src, /fun\s+start\s*\(/);
+    const resetBody = extractFunctionBody(src, /fun\s+reset\s*\(/);
+    assert.ok(startBody.includes('sessionGeneration++'), 'start() must increment sessionGeneration');
+    assert.ok(resetBody.includes('sessionGeneration++'), 'reset() must increment sessionGeneration');
+    assert.ok(
+      syncBody.includes('val gen = sessionGeneration') &&
+        syncBody.includes('removePlaybackSession(capturedSessionId)') &&
+        syncBody.includes('sessionGeneration == gen') &&
+        syncBody.includes('postCallback'),
+      'sync() must capture sessionGeneration & capturedSessionId and marshal callbacks via postCallback'
+    );
+    assert.ok(
+      pauseBody.includes('val gen = sessionGeneration') &&
+        pauseBody.includes('sessionGeneration == gen') &&
+        pauseBody.includes('postCallback'),
+      'pause() must guard lastSyncTime reset with sessionGeneration == gen and use postCallback'
+    );
+    assert.ok(
+      finishedBody.includes('val gen = sessionGeneration') &&
+        finishedBody.includes('sessionGeneration == gen') &&
+        finishedBody.includes('postCallback'),
+      'finished() must guard reset() with sessionGeneration == gen and use postCallback'
+    );
+  });
+
+  test('PlayerListener skips mediaProgressSyncer.pause() when playbackState == Player.STATE_ENDED', () => {
+    const src = readKotlin('player/PlayerListener.kt');
+    const fnBody = extractFunctionBody(src, /override\s+fun\s+onIsPlayingChanged\s*\(/);
+    assert.ok(
+      fnBody.includes('player.playbackState != Player.STATE_ENDED') &&
+        fnBody.includes('mediaProgressSyncer.pause'),
+      'onIsPlayingChanged must skip mediaProgressSyncer.pause when player.playbackState == Player.STATE_ENDED'
     );
   });
 

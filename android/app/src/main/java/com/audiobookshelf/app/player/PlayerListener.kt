@@ -91,7 +91,9 @@ class PlayerListener(var playerNotificationService:PlayerNotificationService) : 
       }
     } else {
       Log.d(tag, "SeekBackTime: Player not playing set last pause time | playbackState=${player.playbackState}")
-      lastPauseTime = System.currentTimeMillis()
+      if (player.playbackState != Player.STATE_ENDED) {
+        lastPauseTime = System.currentTimeMillis()
+      }
     }
 
     // Start/stop progress sync interval
@@ -105,10 +107,12 @@ class PlayerListener(var playerNotificationService:PlayerNotificationService) : 
 
         playerNotificationService.mediaProgressSyncer.play(it)
       }
-    } else {
+    } else if (player.playbackState != Player.STATE_ENDED) {
       playerNotificationService.mediaProgressSyncer.pause {
         Log.d(tag, "Media Progress Syncer paused and synced")
       }
+    } else {
+      Log.d(tag, "onIsPlayingChanged(false): Skipping pause sync on STATE_ENDED")
     }
 
     playerNotificationService.clientEventEmitter?.onPlayingUpdate(isPlaying)
