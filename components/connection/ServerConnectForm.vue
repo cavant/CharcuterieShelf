@@ -119,7 +119,7 @@
       </div>
     </div>
 
-    <p v-if="!serverConnectionConfigs.length" class="mt-2 text-center text-error" v-html="$strings.MessageAudiobookshelfServerRequired" />
+    <p v-if="!serverConnectionConfigs.length" class="mt-2 text-center text-error" v-html="$sanitizeHtml($strings.MessageAudiobookshelfServerRequired)" />
 
     <modals-custom-headers-modal v-model="showAddCustomHeaders" :custom-headers.sync="serverConfig.customHeaders" />
     <modals-edit-server-connection-modal v-model="showEditConnectionModal" :server-connection-config="editingServerConfig" @updated="onServerConnectionUpdated" />

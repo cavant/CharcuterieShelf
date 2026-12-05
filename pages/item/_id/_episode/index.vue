@@ -316,6 +316,7 @@ export default {
   },
   methods: {
     parseDescription(description) {
+      const safeDescription = this.$sanitizeHtml ? this.$sanitizeHtml(description) : ''
       const timeMarkerLinkRegex = /<a href="#([^"]*?\b\d{1,2}:\d{1,2}(?::\d{1,2})?)">(.*?)<\/a>/g
       const timeMarkerRegex = /\b\d{1,2}:\d{1,2}(?::\d{1,2})?\b/g
 
@@ -324,7 +325,7 @@ export default {
         return timeParts.reduce((acc, part, index) => acc * 60 + part, 0)
       }
 
-      return description
+      return safeDescription
         .replace(timeMarkerLinkRegex, (match, href, displayTime) => {
           const time = displayTime.match(timeMarkerRegex)[0]
           const seekTimeInSeconds = convertToSeconds(time)

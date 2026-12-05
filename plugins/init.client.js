@@ -8,6 +8,9 @@ import { Clipboard } from '@capacitor/clipboard'
 import { Capacitor } from '@capacitor/core'
 import { formatDistance, format, addDays, isDate, setDefaultOptions } from 'date-fns'
 import * as locale from 'date-fns/locale'
+import { sanitizeHtml } from '@/utils/sanitizeHtml'
+
+Vue.prototype.$sanitizeHtml = sanitizeHtml
 
 Vue.directive('click-outside', vClickOutside.directive)
 
@@ -273,6 +276,7 @@ export default ({ store, app }, inject) => {
   inject('eventBus', eventBus)
 
   inject('isValidVersion', isValidVersion)
+  inject('sanitizeHtml', sanitizeHtml)
 
   // Set theme & dynamic color support
   const applyTheme = async (theme) => {

@@ -61,7 +61,8 @@ if (runUnit) {
     { name: '14 Theme Palettes & Monet Engine', file: 'tests/unit/theming.test.mjs', category: 'Frontend Unit' },
     { name: 'Download Queue & Recovery Logic', file: 'tests/unit/download-queue.test.mjs', category: 'Frontend Unit' },
     { name: 'Podcast Auto-Delete & Manual Cleanup', file: 'tests/unit/podcast-auto-delete.test.mjs', category: 'Frontend Unit' },
-    { name: 'Combined Home & Podcast Automation Settings', file: 'tests/unit/home-section-podcast-automation.test.mjs', category: 'Frontend Unit' }
+    { name: 'Combined Home & Podcast Automation Settings', file: 'tests/unit/home-section-podcast-automation.test.mjs', category: 'Frontend Unit' },
+    { name: 'WebView HTML Sanitizer (XSS)', file: 'tests/unit/sanitize-html.test.mjs', category: 'Frontend Unit' }
   );
 }
 

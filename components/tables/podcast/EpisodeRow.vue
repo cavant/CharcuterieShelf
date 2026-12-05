@@ -5,10 +5,10 @@
 
       <p class="text-sm font-semibold">{{ title }}</p>
 
-      <p class="text-sm text-fg episode-subtitle mt-1.5 mb-0.5" v-html="subtitle" />
+      <p class="text-sm text-fg episode-subtitle mt-1.5 mb-0.5" v-html="$sanitizeHtml(subtitle)" />
 
       <!-- Expandable episode show notes/description -->
-      <div v-if="showDescription && descriptionText" class="text-xs text-fg-muted my-2 p-2.5 bg-primary/20 rounded-lg max-h-48 overflow-y-auto" v-html="descriptionText" />
+      <div v-if="showDescription && descriptionText" class="text-xs text-fg-muted my-2 p-2.5 bg-primary/20 rounded-lg max-h-48 overflow-y-auto" v-html="$sanitizeHtml(descriptionText)" />
 
       <p v-if="sortKey === 'audioFile.metadata.filename' && episode.audioFile" class="text-xs text-fg-muted truncate mt-2 mb-0.5">
         <span class="font-semibold">{{ $getString('LabelFilename') }}</span
