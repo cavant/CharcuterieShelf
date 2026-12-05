@@ -127,7 +127,7 @@
     <!-- More menu dialog - player settings and options -->
     <modals-dialog v-model="showMoreMenuDialog" :items="menuItems" width="80vw" @action="clickMenuAction" />
     <!-- Pocket Casts Podcast Settings modal -->
-    <modals-podcast-settings-modal v-model="showPodcastSettingsModal" :library-item="libraryItem" @saved="onPodcastSettingsSaved" />
+    <modals-podcast-settings-modal v-model="showPodcastSettingsModal" :library-item="podcastSettingsLibraryItem" @saved="onPodcastSettingsSaved" />
   </div>
 </template>
 
@@ -321,6 +321,9 @@ export default {
     },
     libraryItem() {
       return this.playbackSession?.libraryItem || null
+    },
+    podcastSettingsLibraryItem() {
+      return this.libraryItem || (this.playbackSession?.libraryItemId ? { id: this.playbackSession.libraryItemId, media: { metadata: this.mediaMetadata } } : null)
     },
     localLibraryItem() {
       return this.playbackSession?.localLibraryItem || null
@@ -838,11 +841,23 @@ export default {
       this.endPlayback()
       AbsAudioPlayer.closePlayback()
     },
+    restoreGlobalPlaybackSpeed() {
+      const globalRate = this.$store.getters['user/getUserSetting']('playbackRate') || 1
+      if (this.currentPlaybackRate !== globalRate) {
+        this.setPlaybackSpeed(globalRate)
+      }
+    },
     endPlayback() {
+      if (this.currentPodcastSettings?.customSpeed && !isNaN(this.currentPodcastSettings.customSpeed)) {
+        this.restoreGlobalPlaybackSpeed()
+      }
       this.$store.commit('setPlaybackSession', null)
       this.showFullscreen = false
       this.isEnded = false
       this.isLoading = false
+      this.seekLoading = false
+      this.seekedTime = 0
+      this.totalDuration = 0
       this.currentTime = 0
       this.bufferedTime = 0
       this.playbackSession = null
@@ -900,7 +915,7 @@ export default {
       // Done loading
       if (data.playerState !== 'BUFFERING' && data.playerState !== 'IDLE') {
         this.isLoading = false
-        if (data.playerState === 'READY') {
+        if (data.playerState === 'READY' || data.playerState === this.$constants.PlayerState.READY) {
           this.tryApplyPendingIntroSkip()
         }
       }
@@ -917,11 +932,15 @@ export default {
     // When a playback session is started the native android/ios will send the session
     onPlaybackSession(playbackSession) {
       console.log('onPlaybackSession received', JSON.stringify(playbackSession))
+      const hadPodcastCustomSpeed = !!(this.currentPodcastSettings?.customSpeed && !isNaN(this.currentPodcastSettings.customSpeed))
       this.playbackSession = playbackSession
       this.introSkippedSessionId = null
       this.outroSkippedSessionId = null
       this.pendingIntroSkipSeconds = 0
       this.currentPodcastSettings = null
+      this.seekLoading = false
+      this.seekedTime = 0
+      this.totalDuration = 0
       this.currentTime = Number(playbackSession?.currentTime) || 0
       this.bufferedTime = 0
 
@@ -948,6 +967,8 @@ export default {
 
       if (this.isPodcast) {
         this.applyPodcastSettings()
+      } else if (hadPodcastCustomSpeed) {
+        this.restoreGlobalPlaybackSpeed()
       }
     },
     tryApplyPendingIntroSkip() {
@@ -955,6 +976,11 @@ export default {
       if (this.showLoadingState) return
 
       const introSeconds = this.pendingIntroSkipSeconds
+      if (this.totalDuration > 0 && this.totalDuration <= introSeconds + 10) {
+        this.introSkippedSessionId = this.playbackSession.id
+        this.pendingIntroSkipSeconds = 0
+        return
+      }
       if (this.playbackSession && this.introSkippedSessionId !== this.playbackSession.id && (this.playbackSession.currentTime || 0) < 5 && this.currentTime < 5) {
         this.introSkippedSessionId = this.playbackSession.id
         this.pendingIntroSkipSeconds = 0
@@ -973,10 +999,7 @@ export default {
 
       this.currentPodcastSettings = settings
       if (!settings) {
-        const globalRate = this.$store.getters['user/getUserSetting']('playbackRate') || 1
-        if (this.currentPlaybackRate !== globalRate) {
-          this.setPlaybackSpeed(globalRate)
-        }
+        this.restoreGlobalPlaybackSpeed()
         return
       }
 
@@ -984,10 +1007,7 @@ export default {
       if (settings.customSpeed && !isNaN(settings.customSpeed)) {
         this.setPlaybackSpeed(Number(settings.customSpeed))
       } else {
-        const globalRate = this.$store.getters['user/getUserSetting']('playbackRate') || 1
-        if (this.currentPlaybackRate !== globalRate) {
-          this.setPlaybackSpeed(globalRate)
-        }
+        this.restoreGlobalPlaybackSpeed()
       }
 
       // Apply silence skipping if enabled
@@ -1013,8 +1033,7 @@ export default {
       if (settings.customSpeed && !isNaN(settings.customSpeed)) {
         this.setPlaybackSpeed(Number(settings.customSpeed))
       } else {
-        const globalRate = this.$store.getters['user/getUserSetting']('playbackRate') || 1
-        this.setPlaybackSpeed(globalRate)
+        this.restoreGlobalPlaybackSpeed()
       }
       if (settings.skipSilence !== undefined && AbsAudioPlayer?.setSkipSilence) {
         AbsAudioPlayer.setSkipSilence({ enabled: settings.skipSilence }).catch(() => {})

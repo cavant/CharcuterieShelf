@@ -20,10 +20,17 @@ describe('shouldTriggerOutroSkip', () => {
     assert.strictEqual(shouldTriggerOutroSkip(95, 100, undefined), false)
   })
 
-  test('returns false when totalDuration <= 0 or invalid', () => {
+  test('returns false when totalDuration <= 0 or invalid/non-finite', () => {
     assert.strictEqual(shouldTriggerOutroSkip(0, 0, 15), false)
     assert.strictEqual(shouldTriggerOutroSkip(5, -20, 15), false)
     assert.strictEqual(shouldTriggerOutroSkip(5, NaN, 15), false)
+    assert.strictEqual(shouldTriggerOutroSkip(5, Infinity, 15), false)
+  })
+
+  test('returns false when currentTime is negative or non-finite', () => {
+    assert.strictEqual(shouldTriggerOutroSkip(-1, 100, 20), false)
+    assert.strictEqual(shouldTriggerOutroSkip(NaN, 100, 20), false)
+    assert.strictEqual(shouldTriggerOutroSkip(Infinity, 100, 20), false)
   })
 
   test('returns false when totalDuration <= skipLast + 10 (short clip guard)', () => {
@@ -74,6 +81,20 @@ describe('AudioPlayer.vue podcast playback settings contract', () => {
     assert.match(audioPlayerSrc, /introSkippedSessionId/, 'Must track introSkippedSessionId')
     assert.match(audioPlayerSrc, /outroSkippedSessionId/, 'Must track outroSkippedSessionId')
     assert.match(audioPlayerSrc, /playbackSession\.currentTime[\s\S]*?<\s*5/, 'Must check playbackSession.currentTime < 5 before intro skip')
+    assert.match(audioPlayerSrc, /totalDuration\s*<=\s*introSeconds\s*\+\s*10/, 'Must guard skipFirst against short clips')
+  })
+
+  test('restores global speed on switch to audiobook and on endPlayback, and resets seek/duration state', () => {
+    assert.match(audioPlayerSrc, /hadPodcastCustomSpeed/, 'onPlaybackSession must capture hadPodcastCustomSpeed before clearing settings')
+    assert.match(audioPlayerSrc, /else if\s*\(hadPodcastCustomSpeed\)/, 'onPlaybackSession must restore global speed when switching to non-podcast')
+    assert.match(audioPlayerSrc, /endPlayback\(\)\s*\{[\s\S]*?seekLoading\s*=\s*false[\s\S]*?seekedTime\s*=\s*0[\s\S]*?totalDuration\s*=\s*0/, 'endPlayback must reset seekLoading, seekedTime, and totalDuration')
+    assert.match(audioPlayerSrc, /onPlaybackSession\(playbackSession\)\s*\{[\s\S]*?seekLoading\s*=\s*false[\s\S]*?seekedTime\s*=\s*0[\s\S]*?totalDuration\s*=\s*0/, 'onPlaybackSession must reset seekLoading, seekedTime, and totalDuration')
+  })
+
+  test('supports numeric PlayerState.READY in onMetadata and fallback podcastSettingsLibraryItem prop', () => {
+    assert.match(audioPlayerSrc, /\$constants\.PlayerState\.READY/, 'onMetadata must handle numeric PlayerState.READY')
+    assert.match(audioPlayerSrc, /podcastSettingsLibraryItem/, 'Must provide podcastSettingsLibraryItem fallback computed')
+    assert.match(audioPlayerSrc, /:library-item="podcastSettingsLibraryItem"/, 'Must bind podcastSettingsLibraryItem to podcast settings modal')
   })
 })
 
