@@ -1,0 +1,8 @@
+readme.md merge=ours
+AGENTS.md merge=ours
+walkthrough.md merge=ours
+PRIVACY.md merge=ours
+docs/** merge=ours
+.upstream-base merge=ours
+android/app/src/main/res/mipmap*/** merge=ours
+android/app/src/main/res/drawable*/icon* merge=ours
