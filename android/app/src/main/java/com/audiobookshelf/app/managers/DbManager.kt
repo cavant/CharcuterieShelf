@@ -239,14 +239,37 @@ class DbManager {
     val localLibraryItems = getLocalLibraryItems()
     localMediaProgress.forEach {
       val matchingLLI = localLibraryItems.find { lli -> lli.id == it.localLibraryItemId }
-      if (!it.id.startsWith("local")) {
-        // A bug on the server when syncing local media progress was replacing the media progress id
-        // causing duplicate progress. Remove them.
-        Log.d(
-                tag,
-                "cleanLocalMediaProgress: Invalid local media progress does not start with 'local' (fixed on server 2.0.24)"
-        )
-        Paper.book("localMediaProgress").delete(it.id)
+      if (it.id.startsWith("local_stream_")) {
+        if (it.libraryItemId.isNullOrEmpty()) {
+          Log.d(
+                  tag,
+                  "cleanLocalMediaProgress: Direct stream media progress ${it.id} has no libraryItemId - removing"
+          )
+          Paper.book("localMediaProgress").delete(it.id)
+        }
+      } else if (!it.id.startsWith("local")) {
+        if (it.localLibraryItemId.isEmpty() && !it.libraryItemId.isNullOrEmpty()) {
+          val oldId = it.id
+          val migratedId = "local_stream_$oldId"
+          val existingMigrated = getLocalMediaProgress(migratedId)
+          if (existingMigrated == null || it.lastUpdate > existingMigrated.lastUpdate) {
+            it.id = migratedId
+            saveLocalMediaProgress(it)
+            Log.d(
+                    tag,
+                    "cleanLocalMediaProgress: Migrated legacy direct-stream progress $oldId -> $migratedId"
+            )
+          }
+          Paper.book("localMediaProgress").delete(oldId)
+        } else {
+          // A bug on the server when syncing local media progress was replacing the media progress id
+          // causing duplicate progress. Remove them.
+          Log.d(
+                  tag,
+                  "cleanLocalMediaProgress: Invalid local media progress does not start with 'local' (fixed on server 2.0.24)"
+          )
+          Paper.book("localMediaProgress").delete(it.id)
+        }
       } else if (matchingLLI == null) {
         Log.d(
                 tag,

@@ -28,6 +28,7 @@ import com.google.android.gms.cast.CastDevice
 import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.GoogleApiAvailability
 import org.json.JSONObject
+import java.util.UUID
 
 @CapacitorPlugin(name = "AbsAudioPlayer")
 class AbsAudioPlayer : Plugin() {
@@ -178,21 +179,20 @@ class AbsAudioPlayer : Plugin() {
 
     // Send current state to UI after resume to sync up (with small delay to let WebView fully resume)
     try {
-      if (::playerNotificationService.isInitialized && !PlayerNotificationService.isClosed && playerNotificationService.currentPlaybackSession != null) {
-        Handler(Looper.getMainLooper()).postDelayed({
-          try {
-            if (::playerNotificationService.isInitialized && !PlayerNotificationService.isClosed && playerNotificationService.currentPlaybackSession != null) {
-              playerNotificationService.sendClientMetadata(PlayerState.READY)
-              playerNotificationService.sleepTimerManager.sendCurrentSleepTimerState()
-              playerNotificationService.mediaProgressSyncer.currentLocalMediaProgress?.let {
-                playerNotificationService.clientEventEmitter?.onLocalMediaProgressUpdate(it)
-              }
+      Handler(Looper.getMainLooper()).postDelayed({
+        try {
+          emit("onAppResumed", true)
+          if (::playerNotificationService.isInitialized && !PlayerNotificationService.isClosed && playerNotificationService.currentPlaybackSession != null) {
+            playerNotificationService.sendClientMetadata(PlayerState.READY)
+            playerNotificationService.sleepTimerManager.sendCurrentSleepTimerState()
+            playerNotificationService.mediaProgressSyncer.currentLocalMediaProgress?.let {
+              playerNotificationService.clientEventEmitter?.onLocalMediaProgressUpdate(it)
             }
-          } catch (t: Throwable) {
-            Log.e(tag, "Error in handleOnResume postDelayed callback: ${t.message}", t)
           }
-        }, 100)
-      }
+        } catch (t: Throwable) {
+          Log.e(tag, "Error in handleOnResume postDelayed callback: ${t.message}", t)
+        }
+      }, 100)
     } catch (t: Throwable) {
       Log.e(tag, "Error in handleOnResume: ${t.message}", t)
     }
@@ -289,11 +289,12 @@ class AbsAudioPlayer : Plugin() {
         localFileId = null,
         serverIndex = null
       )
-      val sessionId = if (episodeId.isNotEmpty()) "${libraryItemId}-${episodeId}" else DeviceManager.getBase64Id(streamUrl)
+      val sessionId = UUID.randomUUID().toString()
       val pMeta = PodcastMetadata(title, author, null, mutableListOf(), false)
       val initialStartTime: Double = startTimeOverride ?: run {
         val progressId = if (episodeId.isNotEmpty()) "${libraryItemId}-${episodeId}" else libraryItemId
-        val savedProg = DeviceManager.dbManager.getLocalMediaProgress(progressId)
+        val savedProg = DeviceManager.dbManager.getLocalMediaProgress("local_stream_$progressId")
+          ?: DeviceManager.dbManager.getLocalMediaProgress(progressId)
         if (savedProg != null && !savedProg.isFinished && savedProg.currentTime > 0) {
           Log.d(tag, "prepareLibraryItem: Resuming direct stream at saved time ${savedProg.currentTime}")
           savedProg.currentTime

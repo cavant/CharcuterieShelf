@@ -462,7 +462,7 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
             tag,
             "Prepare Player Session Current Time=${playbackSession.currentTime}, Duration=${playbackSession.duration}"
     )
-    if (playbackSession.duration - playbackSession.currentTime < 5) {
+    if (playbackSession.duration > 0.0 && playbackSession.duration - playbackSession.currentTime < 5) {
       Log.d(tag, "Prepare Player Session is finished, so restart it")
       playbackSession.currentTime = 0.0
     }
@@ -548,7 +548,7 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
           extractorsFactory.setMp3ExtractorFlags(Mp3Extractor.FLAG_ENABLE_INDEX_SEEKING)
         }
 
-        dataSourceFactory.setUserAgent(channelId)
+        dataSourceFactory.setUserAgent("CharcuterieShelf/${BuildConfig.VERSION_NAME}")
         mediaSource =
                 ProgressiveMediaSource.Factory(dataSourceFactory, extractorsFactory)
                         .createMediaSource(mediaItems[0])
@@ -768,15 +768,16 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
 
   fun handlePlaybackEnded() {
     Log.d(tag, "handlePlaybackEnded")
-    currentPlaybackSession?.let { session ->
-      if (session.isPodcastEpisode) {
-        deletePlayedPodcastDownload(session)
-      }
-    }
+    val endedSession = currentPlaybackSession
     mediaProgressSyncer.finished {
-      if (isAndroidAuto && currentPlaybackSession?.isPodcastEpisode == true) {
+      endedSession?.let { session ->
+        if (session.isPodcastEpisode) {
+          deletePlayedPodcastDownload(session)
+        }
+      }
+      if (isAndroidAuto && endedSession?.isPodcastEpisode == true) {
         Log.d(tag, "Podcast playback ended on android auto")
-        val libraryItem = currentPlaybackSession?.libraryItem ?: return@finished
+        val libraryItem = endedSession.libraryItem ?: return@finished
 
         // Need to reload media progress
         mediaManager.loadServerUserMediaProgress {
@@ -1231,6 +1232,19 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
           if (session.audioTracks.isNotEmpty() && session.audioTracks[0].duration <= 0.0) {
             session.audioTracks[0].duration = exoDurationSec
             updated = true
+          }
+          mediaProgressSyncer.currentPlaybackSession?.let { syncerSession ->
+            if (syncerSession.duration <= 0.0) {
+              syncerSession.duration = exoDurationSec
+            }
+            if (syncerSession.audioTracks.isNotEmpty() && syncerSession.audioTracks[0].duration <= 0.0) {
+              syncerSession.audioTracks[0].duration = exoDurationSec
+            }
+          }
+          mediaProgressSyncer.currentLocalMediaProgress?.let { localProgress ->
+            if (localProgress.duration <= 0.0) {
+              localProgress.duration = exoDurationSec
+            }
           }
           if (updated) {
             try {

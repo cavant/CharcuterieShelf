@@ -70,6 +70,9 @@ class PlaybackSession(
   val isPodcastEpisode
     get() = mediaType == "podcast"
   @get:JsonIgnore
+  val isRssOnlyEpisode
+    get() = episodeId?.startsWith("rss_") == true
+  @get:JsonIgnore
   val currentTimeMs
     get() = (currentTime * 1000L).toLong()
   @get:JsonIgnore
@@ -85,12 +88,15 @@ class PlaybackSession(
               if (localEpisodeId.isNullOrEmpty()) localLibraryItemId
               else "$localLibraryItemId-$localEpisodeId"
             } else {
-              if (episodeId.isNullOrEmpty()) libraryItemId ?: ""
-              else "$libraryItemId-$episodeId"
+              if (episodeId.isNullOrEmpty()) "local_stream_${libraryItemId ?: ""}"
+              else "local_stream_${libraryItemId ?: ""}-$episodeId"
             }
   @get:JsonIgnore
-  val progress
-    get() = currentTime / getTotalDuration()
+  val progress: Double
+    get() {
+      val total = getTotalDuration()
+      return if (total <= 0.0 || !currentTime.isFinite()) 0.0 else (currentTime / total).coerceIn(0.0, 1.0)
+    }
   @get:JsonIgnore
   val mediaItemId
     get() = if (episodeId.isNullOrEmpty()) libraryItemId ?: "" else "$libraryItemId-$episodeId"

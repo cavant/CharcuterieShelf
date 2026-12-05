@@ -26,7 +26,7 @@ class LocalMediaProgress(
   var episodeId:String?
 ) : MediaProgressWrapper(isFinished, currentTime, progress) {
   @get:JsonIgnore
-  val progressPercent get() = if (progress.isNaN()) 0 else (progress * 100).roundToInt()
+  val progressPercent get() = if (!progress.isFinite()) 0 else (progress * 100).roundToInt()
   @get:JsonIgnore
   override val mediaItemId get() = if (libraryItemId != null) {
         if (episodeId.isNullOrEmpty()) libraryItemId ?: "" else "$libraryItemId-$episodeId"
@@ -56,11 +56,16 @@ class LocalMediaProgress(
   }
 
   @JsonIgnore
-  fun updateFromPlaybackSession(playbackSession:PlaybackSession) {
+  fun updateFromPlaybackSession(playbackSession: PlaybackSession, forceFinished: Boolean = false) {
+    val sessionDuration = playbackSession.getTotalDuration()
+    if (sessionDuration > 0.0) {
+      duration = sessionDuration
+    }
     currentTime = playbackSession.currentTime
     progress = playbackSession.progress
     lastUpdate = playbackSession.updatedAt
-    isFinished = playbackSession.progress >= 0.99
+    isFinished = forceFinished || playbackSession.progress >= 0.99
+    if (isFinished) progress = 1.0
     finishedAt = if (isFinished) lastUpdate else null
   }
 
