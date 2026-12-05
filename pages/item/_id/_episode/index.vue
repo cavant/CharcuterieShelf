@@ -317,7 +317,10 @@ export default {
   },
   methods: {
     parseDescription(description) {
-      return parseEpisodeDescription(description, this.$sanitizeHtml)
+      return parseEpisodeDescription(
+        description,
+        this.$sanitizeHtml ? (html) => this.$sanitizeHtml(html, { allowTimestampHashes: true }) : null
+      )
     },
     async deleteLocalEpisode() {
       await this.$hapticsImpact()

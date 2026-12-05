@@ -82,8 +82,8 @@ describe('sanitizeHtml WebView XSS Sanitizer', () => {
       `Expected external URL timestamp t=12:34 inside href to stay intact: ${result}`
     );
     assert.ok(
-      result.includes('<span class="time-marker cursor-pointer text-blue-400 hover:text-blue-300" data-time="120">02:00</span>'),
-      `Expected text timestamp 02:00 to convert: ${result}`
+      result.includes('<a href="https://example.com/video?t=12:34" rel="noopener noreferrer">intro 02:00</a>'),
+      `Expected external link text to remain untouched inside <a>: ${result}`
     );
     assert.ok(
       result.includes('<span class="time-marker cursor-pointer text-blue-400 hover:text-blue-300" data-time="3723">1:02:03</span>'),
@@ -99,7 +99,7 @@ describe('sanitizeHtml WebView XSS Sanitizer', () => {
     assert.ok(!result.includes('<span class="time-marker'), 'Must not break out of href attribute');
 
     const withFragmentAndGtAttr =
-      '<a title="jump>now" href="#01:23"><b>01:23</b></a> and <a href="https://example.com/?a=>02:00">Link 03:00</a>';
+      '<a title="jump>now" href="#01:23"><b>01:23</b></a> and <a href="https://example.com/?a=>02:00">Link</a> at 03:00';
     const cleanResult = parseEpisodeDescription(withFragmentAndGtAttr);
     assert.ok(
       cleanResult.includes('<span class="time-marker cursor-pointer text-blue-400 hover:text-blue-300" data-time="83"><b>01:23</b></span>'),
@@ -110,6 +110,37 @@ describe('sanitizeHtml WebView XSS Sanitizer', () => {
       `Expected text node timestamp after quoted > href to convert: ${cleanResult}`
     );
     assert.ok(!cleanResult.includes('data-time="120"'), 'Must not convert 02:00 inside href');
+  });
+
+  test('parseEpisodeDescription prevents differential-parsing attribute breakout with stray quotes', () => {
+    const html5MockSanitizer = (raw) =>
+      raw.replace(/\s+foo"/gi, '').replace(/\s+title=foo"/gi, '');
+
+    const attrNameQuotePayload =
+      '<a foo" href="https://example.com/?x=><a href=\'#01:23\'>01:23</a><img src=x onerror=alert(1)>">Click</a>';
+    const res1 = parseEpisodeDescription(attrNameQuotePayload, html5MockSanitizer);
+    assert.ok(!res1.includes('class="time-marker'), `Must not expand .time-marker inside href: ${res1}`);
+    assert.ok(!res1.includes('data-time='), `Must not inject data-time inside href: ${res1}`);
+    assert.ok(res1.endsWith('>Click</a>'), `Must keep <img...> trapped inside href attribute: ${res1}`);
+
+    const unquotedAttrQuotePayload =
+      '<a title=foo" href="https://example.com/?x=>01:23<img src=x onerror=alert(1)>">Click</a>';
+    const res2 = parseEpisodeDescription(unquotedAttrQuotePayload, html5MockSanitizer);
+    assert.ok(!res2.includes('class="time-marker'), `Must not inject .time-marker inside href: ${res2}`);
+    assert.ok(!res2.includes('data-time='), `Must not inject data-time inside href: ${res2}`);
+    assert.ok(res2.endsWith('>Click</a>'), `Must keep <img...> trapped inside href attribute: ${res2}`);
+
+    const defaultSanitizerAttrBreakout =
+      '<a foo" href="https://example.com/?x=><a href=\'#01:23\'>01:23</a><img src=x onerror=alert(1)>">Click 04:00</a>';
+    const res3 = parseEpisodeDescription(defaultSanitizerAttrBreakout);
+    assert.ok(!res3.includes('<img'), `Default sanitizer must keep <img escaped inside href: ${res3}`);
+    assert.ok(!res3.includes('data-time'), `Must not convert #01:23 inside href: ${res3}`);
+    assert.ok(!res3.includes('class="time-marker'), `Must not inject .time-marker inside href or external <a>: ${res3}`);
+    assert.ok(res3.endsWith('>Click 04:00</a>'), `External link must remain intact: ${res3}`);
+    assert.ok(res3.includes('rel="noopener noreferrer"'), `External link must receive rel="noopener noreferrer": ${res3}`);
+
+    const literalPlaceholderCheck = sanitizeHtml('<a href="#01:23">01:23</a>');
+    assert.ok(!literalPlaceholderCheck.includes('href="#01:23"'), 'Default sanitizeHtml must still strip # fragment hrefs');
   });
 
   test('strips javascript:, data:, and vbscript: href schemes while preserving safe http/https/mailto links', () => {
