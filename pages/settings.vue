@@ -994,11 +994,12 @@ export default {
     },
     async saveSettings() {
       await this.$hapticsImpact()
+      const existingAuto = await this.$localStore.getGlobalPodcastAutomationSettings()
       await this.$localStore.setGlobalPodcastAutomationSettings({
         autoDownloadNew: !!this.settings.autoDownloadNewPodcasts,
         notifyNewEpisodes: this.settings.notifyNewEpisodes !== undefined ? !!this.settings.notifyNewEpisodes : true,
         autoAddToQueue: !!this.settings.autoAddToQueue,
-        queuePosition: 'last'
+        queuePosition: existingAuto?.queuePosition || 'last'
       })
       const updatedDeviceData = await this.$db.updateDeviceSettings({ ...this.settings })
       if (updatedDeviceData) {

@@ -30,7 +30,20 @@ export function secondsToTimestamp(seconds) {
   return `${m}:${s < 10 ? '0' : ''}${s}`
 }
 
+export function shouldTriggerOutroSkip(currentTime, totalDuration, skipLast, alreadyTriggered = false) {
+  if (alreadyTriggered) return false
+  const skip = Number(skipLast)
+  const duration = Number(totalDuration)
+  const current = Number(currentTime)
+  if (!Number.isFinite(skip) || skip <= 0) return false
+  if (!Number.isFinite(duration) || duration <= 0) return false
+  if (!Number.isFinite(current) || current < 0) return false
+  if (duration <= skip + 10) return false
+  return current >= duration - skip
+}
+
 export default {
   parseDuration,
-  secondsToTimestamp
+  secondsToTimestamp,
+  shouldTriggerOutroSkip
 }

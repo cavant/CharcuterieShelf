@@ -21,8 +21,8 @@
         <span class="material-symbols text-3xl" :class="{ 'text-black text-opacity-75': coverBgIsLight && theme !== 'black' }" @click="showMoreMenuDialog = true">more_vert</span>
       </div>
 
-      <!-- Playback method indicator (Direct/Local/Transcode) -->
-      <p class="top-4 absolute left-0 right-0 mx-auto text-center uppercase tracking-widest text-opacity-75 z-50" :class="{ 'text-black text-opacity-75': coverBgIsLight && theme !== 'black' }" style="font-size: 10px">{{ isDirectPlayMethod ? $strings.LabelPlaybackDirect : isLocalPlayMethod ? $strings.LabelPlaybackLocal : $strings.LabelPlaybackTranscode }}</p>
+      <!-- Playback method indicator (Direct/Direct Stream/Local/Transcode) -->
+      <p class="top-4 absolute left-0 right-0 mx-auto text-center uppercase tracking-widest text-opacity-75 z-50" :class="{ 'text-black text-opacity-75': coverBgIsLight && theme !== 'black' }" style="font-size: 10px">{{ isDirectPlayMethod ? $strings.LabelPlaybackDirect : isDirectStreamMethod ? ($strings.LabelPlaybackDirectStream || 'Direct Stream') : isLocalPlayMethod ? $strings.LabelPlaybackLocal : $strings.LabelPlaybackTranscode }}</p>
     </div>
 
     <!-- Overall book progress bar -->
@@ -138,6 +138,7 @@ import { Dialog } from '@capacitor/dialog'
 import { getAverageColorFromCoverUrl } from '@/utils/coverAverageColor'
 import WrappingMarquee from '@/assets/WrappingMarquee.js'
 import jumpLabelMixin from '@/mixins/jumpLabel'
+import { shouldTriggerOutroSkip } from '@/utils/playbackUtils'
 
 export default {
   props: {
@@ -158,6 +159,9 @@ export default {
       showChapterModal: false,
       showPodcastSettingsModal: false,
       currentPodcastSettings: null,
+      introSkippedSessionId: null,
+      outroSkippedSessionId: null,
+      pendingIntroSkipSeconds: 0,
       showFullscreen: false,
       totalDuration: 0,
       currentPlaybackRate: 1,
@@ -334,6 +338,9 @@ export default {
     },
     isDirectPlayMethod() {
       return this.playMethod == this.$constants.PlayMethod.DIRECTPLAY
+    },
+    isDirectStreamMethod() {
+      return this.playMethod == this.$constants.PlayMethod.DIRECTSTREAM
     },
     title() {
       const mediaItemTitle = this.playbackSession?.displayTitle || this.mediaMetadata?.title || 'Title'
@@ -598,6 +605,16 @@ export default {
         }
       }
 
+      if (this.isPodcast && this.isPlaying && !this.isEnded && this.playbackSession) {
+        const skipLast = Number(this.currentPodcastSettings?.skipLast) || 0
+        if (shouldTriggerOutroSkip(this.currentTime, this.totalDuration, skipLast, this.outroSkippedSessionId === this.playbackSession.id)) {
+          this.outroSkippedSessionId = this.playbackSession.id
+          console.log(`[PocketCasts] Skipping outro (remaining ${(this.totalDuration - this.currentTime).toFixed(1)}s <= ${skipLast}s)`)
+          this.$eventBus.$emit('podcast-outro-reached', this.playbackSession)
+          AbsAudioPlayer.seek({ value: Math.max(0, this.totalDuration - 0.5) })
+        }
+      }
+
       this.updateTimestamp()
       this.updateTrack()
     },
@@ -674,6 +691,9 @@ export default {
     },
     setIsCheckingServerProgress(value) {
       this.isCheckingServerProgress = !!value
+      if (!this.isCheckingServerProgress) {
+        this.tryApplyPendingIntroSkip()
+      }
     },
     play() {
       AbsAudioPlayer.playPlayer()
@@ -823,7 +843,13 @@ export default {
       this.showFullscreen = false
       this.isEnded = false
       this.isLoading = false
+      this.currentTime = 0
+      this.bufferedTime = 0
       this.playbackSession = null
+      this.introSkippedSessionId = null
+      this.outroSkippedSessionId = null
+      this.pendingIntroSkipSeconds = 0
+      this.currentPodcastSettings = null
     },
     async loadPlayerSettings() {
       const savedPlayerSettings = await this.$localStore.getPlayerSettings()
@@ -874,6 +900,9 @@ export default {
       // Done loading
       if (data.playerState !== 'BUFFERING' && data.playerState !== 'IDLE') {
         this.isLoading = false
+        if (data.playerState === 'READY') {
+          this.tryApplyPendingIntroSkip()
+        }
       }
 
       if (data.playerState === 'ENDED') {
@@ -889,6 +918,12 @@ export default {
     onPlaybackSession(playbackSession) {
       console.log('onPlaybackSession received', JSON.stringify(playbackSession))
       this.playbackSession = playbackSession
+      this.introSkippedSessionId = null
+      this.outroSkippedSessionId = null
+      this.pendingIntroSkipSeconds = 0
+      this.currentPodcastSettings = null
+      this.currentTime = Number(playbackSession?.currentTime) || 0
+      this.bufferedTime = 0
 
       if (playbackSession && Number(playbackSession.duration) > 0) {
         this.totalDuration = Number(playbackSession.duration)
@@ -915,16 +950,44 @@ export default {
         this.applyPodcastSettings()
       }
     },
+    tryApplyPendingIntroSkip() {
+      if (!this.pendingIntroSkipSeconds || !this.playbackSession) return
+      if (this.showLoadingState) return
+
+      const introSeconds = this.pendingIntroSkipSeconds
+      if (this.playbackSession && this.introSkippedSessionId !== this.playbackSession.id && (this.playbackSession.currentTime || 0) < 5 && this.currentTime < 5) {
+        this.introSkippedSessionId = this.playbackSession.id
+        this.pendingIntroSkipSeconds = 0
+        console.log(`[PocketCasts] Skipping intro by ${introSeconds}s`)
+        this.seek(introSeconds)
+      } else {
+        this.pendingIntroSkipSeconds = 0
+      }
+    },
     async applyPodcastSettings() {
       const lid = this.libraryItem?.id || this.playbackSession?.libraryItemId
       if (!lid) return
+      const sessionId = this.playbackSession?.id || null
       const settings = await this.$localStore.getPodcastSettings(lid)
-      this.currentPodcastSettings = settings
-      if (!settings) return
+      if (!this.playbackSession || (sessionId && this.playbackSession.id !== sessionId)) return
 
-      // Apply custom playback speed if set
+      this.currentPodcastSettings = settings
+      if (!settings) {
+        const globalRate = this.$store.getters['user/getUserSetting']('playbackRate') || 1
+        if (this.currentPlaybackRate !== globalRate) {
+          this.setPlaybackSpeed(globalRate)
+        }
+        return
+      }
+
+      // Apply custom playback speed if set, otherwise restore global playback speed
       if (settings.customSpeed && !isNaN(settings.customSpeed)) {
-        this.selectPlaybackSpeed(settings.customSpeed)
+        this.setPlaybackSpeed(Number(settings.customSpeed))
+      } else {
+        const globalRate = this.$store.getters['user/getUserSetting']('playbackRate') || 1
+        if (this.currentPlaybackRate !== globalRate) {
+          this.setPlaybackSpeed(globalRate)
+        }
       }
 
       // Apply silence skipping if enabled
@@ -939,18 +1002,19 @@ export default {
       // Apply Intro Skip (Skip First)
       if (settings.skipFirst && Number(settings.skipFirst) > 0) {
         const introSeconds = Number(settings.skipFirst)
-        if (this.currentTime < 5) {
-          console.log(`[PocketCasts] Skipping intro by ${introSeconds}s`)
-          setTimeout(() => {
-            this.seekPlayer(introSeconds)
-          }, 350)
+        if (this.playbackSession && this.introSkippedSessionId !== this.playbackSession.id && (this.playbackSession.currentTime || 0) < 5 && this.currentTime < 5) {
+          this.pendingIntroSkipSeconds = introSeconds
+          this.tryApplyPendingIntroSkip()
         }
       }
     },
     onPodcastSettingsSaved(settings) {
       this.currentPodcastSettings = settings
-      if (settings.customSpeed) {
-        this.selectPlaybackSpeed(settings.customSpeed)
+      if (settings.customSpeed && !isNaN(settings.customSpeed)) {
+        this.setPlaybackSpeed(Number(settings.customSpeed))
+      } else {
+        const globalRate = this.$store.getters['user/getUserSetting']('playbackRate') || 1
+        this.setPlaybackSpeed(globalRate)
       }
       if (settings.skipSilence !== undefined && AbsAudioPlayer?.setSkipSilence) {
         AbsAudioPlayer.setSkipSilence({ enabled: settings.skipSilence }).catch(() => {})
