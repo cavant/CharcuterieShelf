@@ -11,12 +11,41 @@ describe('Android Native Shell & Gradle Build Environment', () => {
     assert.ok(fs.existsSync(path.join(androidDir, 'gradlew.bat')), 'android/gradlew.bat must exist');
   });
 
-  test('Release keystore is present for production signing', () => {
-    const keystorePath = path.join(androidDir, 'app/release-key.jks');
+  test('Release signing is externalized and keystore exists when signing is configured or required', () => {
+    const appGradle = fs.readFileSync(path.join(androidDir, 'app/build.gradle'), 'utf8');
     assert.ok(
-      fs.existsSync(keystorePath),
-      'android/app/release-key.jks must exist for signed release builds'
+      appGradle.includes('signingConfigs') &&
+      (appGradle.includes('RELEASE_STORE_FILE') || appGradle.includes('keystore.properties')),
+      'android/app/build.gradle must configure externalized release signing'
     );
+
+    const keystorePropsPath = path.join(androidDir, 'keystore.properties');
+    const hasKeystoreProps = fs.existsSync(keystorePropsPath);
+    const envStoreFile = process.env.RELEASE_STORE_FILE?.trim();
+    const signingRequired = process.env.RELEASE_SIGNING_REQUIRED === '1';
+
+    if (signingRequired || hasKeystoreProps || envStoreFile) {
+      let configuredStoreFile = envStoreFile || 'app/release-key.jks';
+      if (hasKeystoreProps) {
+        const propsContent = fs.readFileSync(keystorePropsPath, 'utf8');
+        const match = propsContent.match(/^\s*storeFile\s*=\s*(.+)\s*$/m);
+        if (match && match[1].trim()) {
+          configuredStoreFile = match[1].trim();
+        }
+      }
+
+      const candidates = path.isAbsolute(configuredStoreFile)
+        ? [configuredStoreFile]
+        : [
+            path.join(androidDir, 'app', configuredStoreFile),
+            path.join(androidDir, configuredStoreFile)
+          ];
+
+      assert.ok(
+        candidates.some((candidate) => fs.existsSync(candidate)),
+        `Configured release keystore must exist (checked: ${candidates.join(', ')})`
+      );
+    }
   });
 
   test('System Java JDK 21 prerequisite path exists', () => {

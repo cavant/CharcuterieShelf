@@ -57,9 +57,7 @@ describe('Application ID, Branding & Native Manifest Integrity', () => {
       'build.gradle release signingConfig must support externalized signing (RELEASE_STORE_FILE or keystore.properties)'
     );
     assert.ok(
-      !buildGradle.includes("storePassword 'charcuterieshelf'") &&
-      !buildGradle.includes("keyPassword 'charcuterieshelf'") &&
-      !buildGradle.includes("?: 'charcuterieshelf'"),
+      !/(?:storePassword|keyPassword)\s*=?\s*['"]charcuterieshelf['"]|\?:\s*['"]charcuterieshelf['"]/.test(buildGradle),
       'build.gradle must not contain hardcoded charcuterieshelf signing passwords'
     );
   });
