@@ -12,11 +12,11 @@ const GITHUB_RELEASES_API = 'https://api.github.com/repos/cavant/CharcuterieShel
 
 export default (context, inject) => {
   const { app, $config } = context
-  const inferDefaultChannel = (ver) => (String(ver || '').includes('-') ? 'beta' : 'stable')
+  const inferDefaultChannel = () => 'beta'
 
   const state = Vue.observable({
-    currentVersion: $config?.version || app?.$config?.version || pkg.version || '0.14.21-beta',
-    channel: inferDefaultChannel($config?.version || app?.$config?.version || pkg.version || '0.14.21-beta'),
+    currentVersion: $config?.version || app?.$config?.version || pkg.version || '0.14.22-beta',
+    channel: 'beta',
     useShizuku: false,
     shizukuStatus: {
       installed: false,

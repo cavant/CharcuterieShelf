@@ -39,9 +39,12 @@ test('AppUpdateModal.vue opens on mount if updateAvailable is already true', () 
   assert.ok(src.includes('this.$appUpdater?.updateAvailable && this.$appUpdater?.latestRelease'), 'Must handle update already detected before modal mount')
 })
 
-test('deploy-apk.yml refreshes GitHub Pages manifests automatically on release published', () => {
-  const yml = fs.readFileSync(path.join(root, '.github/workflows/deploy-apk.yml'), 'utf8')
-  assert.ok(yml.includes('release:') && yml.includes('published'), 'deploy-apk.yml must trigger on release published so latest.json/latest-beta.json stay in sync')
+test('deploy-apk.yml supports workflow_call and release-apk.yml chains it after release', () => {
+  const deployYml = fs.readFileSync(path.join(root, '.github/workflows/deploy-apk.yml'), 'utf8')
+  const releaseYml = fs.readFileSync(path.join(root, '.github/workflows/release-apk.yml'), 'utf8')
+  assert.ok(deployYml.includes('workflow_call:'), 'deploy-apk.yml must support workflow_call')
+  assert.ok(releaseYml.includes('uses: ./.github/workflows/deploy-apk.yml'), 'release-apk.yml must invoke deploy-apk.yml after publishing so Pages manifests always update')
+  assert.ok(!releaseYml.includes('if [[ "$TAG" == *-* ]]'), 'release-apk.yml must not auto-mark -beta tags as prerelease')
 })
 
 console.log(`Auto-Update Reliability Tests: ${passed} passed, ${failed} failed`)

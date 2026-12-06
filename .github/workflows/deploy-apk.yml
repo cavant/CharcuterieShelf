@@ -9,6 +9,7 @@ on:
       - 'readme.md'
   release:
     types: [published, edited]
+  workflow_call:
   workflow_dispatch:
 
 permissions:

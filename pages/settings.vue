@@ -279,29 +279,6 @@
         Automatically checks GitHub Releases for new updates and verifies APK SHA-256 checksums before installing.
       </p>
 
-      <!-- Release Channel Toggle (Stable / Beta) -->
-      <div class="flex items-center justify-between bg-bg/50 border border-border/40 rounded-xl p-2 mb-3">
-        <span class="text-xs font-semibold text-fg pl-2">Update Channel</span>
-        <div class="inline-flex rounded-lg bg-secondary/70 p-0.5">
-          <button
-            type="button"
-            class="min-h-[36px] px-3 py-1.5 rounded-md text-xs font-semibold transition-colors"
-            :class="updateChannel === 'stable' ? 'bg-accent text-on-accent shadow-sm' : 'text-fg-muted hover:text-fg'"
-            @click="selectUpdateChannel('stable')"
-          >
-            Stable
-          </button>
-          <button
-            type="button"
-            class="min-h-[36px] px-3 py-1.5 rounded-md text-xs font-semibold transition-colors"
-            :class="updateChannel === 'beta' ? 'bg-accent text-on-accent shadow-sm' : 'text-fg-muted hover:text-fg'"
-            @click="selectUpdateChannel('beta')"
-          >
-            Beta
-          </button>
-        </div>
-      </div>
-
       <!-- Shizuku In-App Installer Toggle (Work Profile-safe) -->
       <div class="flex items-center justify-between bg-bg/50 border border-border/40 rounded-xl p-2.5 mb-4 gap-3">
         <div class="pl-1">
