@@ -1,81 +1,227 @@
 <!DOCTYPE html>
-<html lang=en>
+<html lang="en">
 <head>
-<meta http-equiv=content-type content="text/html; charset=utf-8" />
-<meta name=viewport content="width=device-width, initial-scale=1">
-<title>CharcuterieShelf :: Testers</title>
-<style>
-body {
-  background-color: rgb(55, 56, 56);
-  font-family: Sans;
-  margin: 40px auto;
-  max-width: 500px;
-  color: #ddd;
-  text-align: center;
-  padding: 5px;
-}
-img {
-    width: 100px;
-}
-h1 {
-  font-weight: 100;
-}
-a {
-  color: #fff;
-}
-#apk {
-  display: grid;
-  grid-template-columns: auto auto;
-  justify-content: center;
-  column-gap: 15px;
-  text-align: left;
-  font-family: monospace;
-  background-color: #222;
-  padding: 20px;
-  border-radius: 5px;
-}
-</style>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>CharcuterieShelf — Self-Hosted Audiobooks &amp; Podcasts for Android</title>
+  <style>
+    :root {
+      --bg: #121417;
+      --surface: #1b1f24;
+      --surface-alt: #232931;
+      --border: #303742;
+      --fg: #eef2f6;
+      --muted: #9aa6b2;
+      --accent: #38bdf8;
+      --accent-dark: #0b1924;
+      --success: #34d399;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--fg);
+      line-height: 1.55;
+    }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .wrap {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 36px 20px 64px;
+    }
+    .hero {
+      text-align: center;
+      padding-bottom: 32px;
+      border-bottom: 1px solid var(--border);
+    }
+    .hero img.logo {
+      width: 88px;
+      height: 88px;
+      border-radius: 20px;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+    }
+    .hero h1 {
+      margin: 16px 0 8px;
+      font-size: 2rem;
+      letter-spacing: -0.02em;
+    }
+    .hero p.subtitle {
+      margin: 0 auto 22px;
+      max-width: 640px;
+      color: var(--muted);
+      font-size: 1.02rem;
+    }
+    .cta-row {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 12px 20px;
+      border-radius: 12px;
+      font-weight: 700;
+      font-size: 0.95rem;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--fg);
+    }
+    .btn.primary {
+      background: var(--accent);
+      color: var(--accent-dark);
+      border-color: transparent;
+    }
+    .btn:hover { text-decoration: none; filter: brightness(1.06); }
+    .meta-card {
+      margin: 28px auto 0;
+      max-width: 620px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px 20px;
+      display: grid;
+      grid-template-columns: 140px 1fr;
+      row-gap: 8px;
+      column-gap: 12px;
+      text-align: left;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.88rem;
+    }
+    .meta-label { color: var(--muted); }
+    h2 {
+      margin: 40px 0 14px;
+      font-size: 1.35rem;
+      letter-spacing: -0.01em;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 16px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px;
+    }
+    .card h3 {
+      margin: 0 0 8px;
+      font-size: 1rem;
+      color: var(--fg);
+    }
+    .card p {
+      margin: 0;
+      font-size: 0.9rem;
+      color: var(--muted);
+    }
+    .tester-box {
+      margin-top: 32px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 20px;
+    }
+    .tester-box ol {
+      margin: 10px 0 0 20px;
+      padding: 0;
+      color: var(--muted);
+      font-size: 0.92rem;
+    }
+    .tester-box li { margin-bottom: 6px; }
+    footer {
+      margin-top: 44px;
+      padding-top: 20px;
+      border-top: 1px solid var(--border);
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.88rem;
+    }
+  </style>
 </head>
 <body>
+  <main class="wrap">
+    <section class="hero">
+      <a href="https://github.com/cavant/CharcuterieShelf">
+        <img class="logo" src="logo.png" alt="CharcuterieShelf Logo" />
+      </a>
+      <h1>CharcuterieShelf</h1>
+      <p class="subtitle">
+        Community-maintained Android fork of Audiobookshelf (<code>com.CharcuterieShelf</code>) adding local/remote auto-switching, Pocket Casts-style podcast controls, offline ad removal, Material You themes, web-client editing parity, and verified SHA-256 + Shizuku in-app updates.
+      </p>
 
-  <a href="https://github.com/cavant/CharcuterieShelf">
-    <img src=logo.png />
-  </a>
-	<h1>CharcuterieShelf :: Testers</h1>
+      <div class="cta-row">
+        <a class="btn primary" href="https://github.com/cavant/CharcuterieShelf/releases/latest">Download Signed Release APK</a>
+        <a class="btn" href="__APK__">Download Automated Test Build</a>
+        <a class="btn" href="https://github.com/cavant/CharcuterieShelf">View on GitHub</a>
+      </div>
 
-  <p>
-  Here you can download the latest version of CharcuterieShelf for Android for <b>testing</b>.
-  The app is automatically built for every new patch added to the project.
-  </p>
+      <div id="apk" class="meta-card">
+        <div class="meta-label">Built on</div>
+        <div>__DATE__</div>
+        <div class="meta-label">Git commit</div>
+        <div><a href="https://github.com/cavant/CharcuterieShelf/commit/__COMMIT__">__COMMIT__</a></div>
+        <div class="meta-label">Test APK</div>
+        <div><a href="__APK__">__APK__</a></div>
+        <div class="meta-label">Update JSON</div>
+        <div><a href="latest.json">latest.json</a> &middot; <a href="latest-beta.json">latest-beta.json</a></div>
+      </div>
+    </section>
 
-  <div id=apk>
-    <div>Built on</div>
-    <div>__DATE__</div>
+    <section>
+      <h2>What CharcuterieShelf Adds Over the Official App</h2>
+      <div class="grid">
+        <div class="card">
+          <h3>Local-First LAN / VPN / WAN Switching</h3>
+          <p>Store both LAN and Remote URLs in one server profile. Probes local Wi-Fi/VPN first and falls back to remote automatically.</p>
+        </div>
+        <div class="card">
+          <h3>Pocket Casts-Style Podcatcher</h3>
+          <p>Per-user subscriptions, device-only downloads, OPML 2.0 import/export, 3-column Favorites grid, Smart Filters, Castro-style Episode Inbox, and background polling.</p>
+        </div>
+        <div class="card">
+          <h3>Offline &amp; BYO-AI Ad Removal</h3>
+          <p>Detects sponsor breaks from chapters and show notes (or an optional self-hosted/AI endpoint) with playback auto-skip and lossless MP3/M4A splicing.</p>
+        </div>
+        <div class="card">
+          <h3>Audiobook &amp; Native Audio Tools</h3>
+          <p>Smart Rewind on Resume, 1-tap Undo Seek, per-book speed, Series auto-download, Character &amp; Plot Notes, Voice Boost, 5-band Equalizer, Mono Downmix, and Car Mode.</p>
+        </div>
+        <div class="card">
+          <h3>Material You &amp; 14 Themes</h3>
+          <p>Android 12+ Monet wallpaper theming, AMOLED pitch black, 12 curated palettes, live custom accent picker, and Dynamic Cover-Art player theming.</p>
+        </div>
+        <div class="card">
+          <h3>In-App Editing &amp; Shizuku Updates</h3>
+          <p>Full chapter, metadata match, and cover art editing on mobile, plus SHA-256 verified in-app updates with Work Profile-safe Shizuku installation.</p>
+        </div>
+      </div>
+    </section>
 
-    <div>Git commit</div>
-    <a href="https://github.com/cavant/CharcuterieShelf/commit/__COMMIT__">__COMMIT__</a>
+    <section class="tester-box">
+      <h2 style="margin-top:0;">Join the Google Play Closed Test</h2>
+      <p style="margin:0;color:var(--muted);font-size:0.92rem;">
+        Google Play requires 14&ndash;20 opted-in testers active for 14 days before unlocking production releases.
+      </p>
+      <ol>
+        <li>Email your Google Play address to <a href="mailto:support@themagicsalami.net">support@themagicsalami.net</a> or open a <a href="https://github.com/cavant/CharcuterieShelf/issues/new?template=tester_request.yml">Tester Request Issue</a>.</li>
+        <li>Accept the web invite at <a href="https://play.google.com/apps/testing/com.CharcuterieShelf">Google Play Closed Testing</a>.</li>
+        <li>Install from <a href="https://play.google.com/store/apps/details?id=com.CharcuterieShelf">Google Play</a> and use it normally for 14 days.</li>
+      </ol>
+    </section>
 
-    <div>Download</div>
-    <a href="__APK__">__APK__</a>
-  </div>
-
-  <p>
-  Using this requires some technical knowledge to install the APK manually.
-  Regular users should use the releases published on the <a href="https://play.google.com/store/apps/details?id=com.CharcuterieShelf">Play Store</a>.
-  </p>
-
-  <hr />
-
-  <p>Report bugs, request features, provide feedback, and contribute on <a href="https://github.com/cavant/CharcuterieShelf/issues">GitHub</a></p>
-  <p>
-    <a href="https://github.com/cavant/CharcuterieShelf/issues">
-      <svg xmlns="http://www.w3.org/2000/svg" fill="currentColor" width=32 height=32 viewBox="0 0 24 24">
-        <path
-          d="M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z"
-        />
-      </svg>
-    </a>
-  </div>
-
+    <footer>
+      <p>
+        Open-source (GPL-3.0) &middot; Zero telemetry &middot;
+        <a href="https://github.com/cavant/CharcuterieShelf/issues">Report an Issue</a> &middot;
+        <a href="https://buymeacoffee.com/themagicsalami">Buy Me a Coffee</a>
+      </p>
+    </footer>
+  </main>
 </body>
 </html>
