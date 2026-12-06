@@ -234,7 +234,9 @@ class MediaSessionCallback(var playerNotificationService:PlayerNotificationServi
             playerNotificationService.jumpBackward()
           }
           KeyEvent.KEYCODE_MEDIA_STOP -> {
-            playerNotificationService.closePlayback()
+            // Upstream #1913 / #2087: pause instead of closing playback so Bluetooth headsets
+            // and Android Auto do not destroy the active Now Playing session.
+            playerNotificationService.pause()
           }
           else -> {
             Log.d(tag, "KeyCode:${keyEvent.keyCode}")

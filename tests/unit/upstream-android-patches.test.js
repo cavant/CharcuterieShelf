@@ -52,5 +52,32 @@ test('AndroidManifest.xml registers OIDC oauth host under custom_url_scheme', ()
   assert.ok(manifest.includes('android:host="oauth"'), 'Missing OIDC oauth host declaration')
 })
 
+test('MediaSessionCallback.kt pauses instead of closing on KEYCODE_MEDIA_STOP (#1913 / #2087)', () => {
+  const src = fs.readFileSync(
+    path.join(root, 'android/app/src/main/java/com/audiobookshelf/app/player/MediaSessionCallback.kt'),
+    'utf8'
+  )
+  assert.ok(!src.includes('KeyEvent.KEYCODE_MEDIA_STOP -> {\n            playerNotificationService.closePlayback()'), 'KEYCODE_MEDIA_STOP must not call closePlayback()')
+  assert.ok(src.includes('KeyEvent.KEYCODE_MEDIA_STOP ->') && src.includes('playerNotificationService.pause()'), 'KEYCODE_MEDIA_STOP must pause playback')
+})
+
+test('PlayerNotificationService.kt advertises ACTION_SKIP_TO_NEXT and ACTION_SKIP_TO_PREVIOUS (#2076)', () => {
+  const src = fs.readFileSync(
+    path.join(root, 'android/app/src/main/java/com/audiobookshelf/app/player/PlayerNotificationService.kt'),
+    'utf8'
+  )
+  assert.ok(src.includes('PlaybackStateCompat.ACTION_SKIP_TO_NEXT'), 'Missing ACTION_SKIP_TO_NEXT for Bluetooth earbuds')
+  assert.ok(src.includes('PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS'), 'Missing ACTION_SKIP_TO_PREVIOUS for Bluetooth earbuds')
+})
+
+test('ApiHandler.kt preserves tokens on transient network/5xx errors during refresh (#2089)', () => {
+  const src = fs.readFileSync(
+    path.join(root, 'android/app/src/main/java/com/audiobookshelf/app/server/ApiHandler.kt'),
+    'utf8'
+  )
+  assert.ok(src.includes('if (it.code == 401 || it.code == 403)'), 'Must only wipe tokens on explicit 401/403 refresh rejection')
+  assert.ok(src.includes('Transient network error during token refresh'), 'Must not log out on IOException during refresh')
+})
+
 console.log(`Upstream Android Patches Tests: ${passed} passed, ${failed} failed`)
 if (failed > 0) process.exit(1)

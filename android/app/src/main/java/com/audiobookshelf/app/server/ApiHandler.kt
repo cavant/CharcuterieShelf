@@ -212,16 +212,26 @@ class ApiHandler(var ctx:Context) {
       val client = httpClient ?: defaultClient
       client.newCall(refreshRequest).enqueue(object : Callback {
         override fun onFailure(call: Call, e: IOException) {
-          Log.e(tag, "handleTokenRefresh: Failed to connect to refresh endpoint", e)
-          AbsLogger.error(tag, "handleTokenRefresh: Failed to connect to refresh endpoint for server ${DeviceManager.serverConnectionConfigString} (error: ${e.message})")
-          handleRefreshFailure(callback)
+          Log.e(tag, "handleTokenRefresh: Transient network failure connecting to refresh endpoint", e)
+          AbsLogger.error(tag, "handleTokenRefresh: Transient network failure for server ${DeviceManager.serverConnectionConfigString} (error: ${e.message})")
+          // Upstream #2089: Do NOT wipe tokens or log out on transient network errors
+          val errorObj = JSObject()
+          errorObj.put("error", "Transient network error during token refresh")
+          callback(errorObj)
         }
 
         override fun onResponse(call: Call, response: Response) {
           response.use {
             if (!it.isSuccessful) {
               AbsLogger.error(tag, "handleTokenRefresh: Refresh request failed with status ${it.code} for server ${DeviceManager.serverConnectionConfigString}")
-              handleRefreshFailure(callback)
+              if (it.code == 401 || it.code == 403) {
+                handleRefreshFailure(callback)
+              } else {
+                // Upstream #2089: Preserve stored tokens on 5xx / server restart / proxy blips
+                val errorObj = JSObject()
+                errorObj.put("error", "Token refresh temporarily failed (HTTP ${it.code})")
+                callback(errorObj)
+              }
               return
             }
 
