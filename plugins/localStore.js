@@ -697,6 +697,33 @@ export class LocalStorage {
     return safeEntries
   }
 
+  // ── Castro-Style Podcast Episode Inbox ─────────────────────────────────
+  _podcastInboxKey(scopeKey) {
+    const cleanScope = String(scopeKey || 'default').replace(/[^a-zA-Z0-9._-]/g, '_').toLowerCase()
+    return `podcastInbox_${cleanScope}`
+  }
+
+  async getPodcastInbox(scopeKey = 'default') {
+    try {
+      const obj = (await this.preferences.get({ key: this._podcastInboxKey(scopeKey) })) || {}
+      const parsed = obj.value ? JSON.parse(obj.value) : []
+      return Array.isArray(parsed) ? parsed : []
+    } catch (error) {
+      console.error('[LocalStorage] Failed to get podcast inbox', error)
+      return []
+    }
+  }
+
+  async setPodcastInbox(scopeKey = 'default', items = []) {
+    const safeItems = Array.isArray(items) ? items.slice(0, 100) : []
+    try {
+      await this.preferences.set({ key: this._podcastInboxKey(scopeKey), value: JSON.stringify(safeItems) })
+    } catch (error) {
+      console.error('[LocalStorage] Failed to set podcast inbox', error)
+    }
+    return safeItems
+  }
+
   // ── Persistent Up Next Playback Queue ──────────────────────────────────
   _playbackQueueKey(scopeKey) {
     const cleanScope = String(scopeKey || 'default').replace(/[^a-zA-Z0-9._-]/g, '_').toLowerCase()

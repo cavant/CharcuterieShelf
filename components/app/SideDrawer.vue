@@ -178,6 +178,11 @@ export default {
         text: this.queueCount > 0 ? `Up Next (${this.queueCount})` : 'Up Next Queue',
         action: 'openQueue'
       })
+      items.push({
+        icon: 'inbox',
+        text: 'Episode Inbox',
+        action: 'openInbox'
+      })
 
       items.push({
         icon: 'settings',
@@ -218,6 +223,9 @@ export default {
       if (action === 'openQueue') {
         this.show = false
         this.$eventBus.$emit('open-playback-queue-modal')
+      } else if (action === 'openInbox') {
+        this.show = false
+        this.$eventBus.$emit('open-podcast-inbox')
       } else if (action === 'logout') {
         await this.logout()
         this.$router.push('/connect')

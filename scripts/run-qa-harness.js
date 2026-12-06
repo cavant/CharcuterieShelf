@@ -74,7 +74,8 @@ if (runUnit) {
     { name: 'Home Shelves & Section Flash Prevention', file: 'tests/unit/home-shelves.test.js', category: 'Frontend Unit' },
     { name: 'Shizuku In-App Updater Contract & Wiring', file: 'tests/unit/shizuku-updater.test.js', category: 'Frontend Unit' },
     { name: 'Smart Rewind & Playback Position History', file: 'tests/unit/playback-history.test.js', category: 'Frontend Unit' },
-    { name: 'OPML Export & Portable Settings Backup', file: 'tests/unit/backup-and-opml.test.js', category: 'Frontend Unit' }
+    { name: 'OPML Export & Portable Settings Backup', file: 'tests/unit/backup-and-opml.test.js', category: 'Frontend Unit' },
+    { name: 'Castro-Style Podcast Episode Inbox Triage', file: 'tests/unit/podcast-inbox.test.js', category: 'Frontend Unit' }
   );
 }
 
