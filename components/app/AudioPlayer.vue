@@ -173,6 +173,7 @@ import {
 } from '@/utils/playbackHistory'
 import { normalizeBookSpeed } from '@/utils/audioEffects'
 import { shouldTriggerSeriesAutoDownload, findNextUnreadBookInSeries } from '@/utils/seriesAutoDownload'
+import { buildCoverArtPlayerTheme } from '@/utils/coverTheme'
 
 export default {
   props: {
@@ -237,14 +238,18 @@ export default {
       undoSeekTimer: null,
       positionHistory: [],
       autoDownloadNextInSeries: false,
-      seriesAutoDownloadCheckedBookId: null
+      seriesAutoDownloadCheckedBookId: null,
+      dynamicCoverTheme: false
     }
   },
   watch: {
     showFullscreen(val) {
       this.updateScreenSize()
       this.$store.commit('setPlayerFullscreen', !!val)
-      document.querySelector('body').style.backgroundColor = this.showFullscreen ? this.coverRgb : ''
+      this.syncDynamicCoverBackdrop()
+    },
+    coverRgb() {
+      this.syncDynamicCoverBackdrop()
     },
     bookCoverAspectRatio() {
       this.updateScreenSize()
@@ -1207,6 +1212,27 @@ export default {
       }
       this.applySavedEqualizer()
     },
+    onDynamicCoverThemeChanged(val) {
+      this.dynamicCoverTheme = !!val
+      this.syncDynamicCoverBackdrop()
+    },
+    syncDynamicCoverBackdrop() {
+      const body = document.querySelector('body')
+      if (!body) return
+      if (!this.showFullscreen) {
+        body.style.backgroundColor = ''
+        body.style.backgroundImage = ''
+        return
+      }
+      if (this.dynamicCoverTheme) {
+        const theme = buildCoverArtPlayerTheme(this.coverRgb)
+        body.style.backgroundColor = this.coverRgb
+        body.style.backgroundImage = theme ? theme.backdropGradient : ''
+      } else {
+        body.style.backgroundColor = this.coverRgb
+        body.style.backgroundImage = ''
+      }
+    },
     async applySavedEqualizer() {
       try {
         const eq = await this.$localStore?.getEqualizerSettings?.()
@@ -1348,6 +1374,10 @@ export default {
       if (this.$localStore?.getAutoDownloadNextInSeries) {
         this.autoDownloadNextInSeries = await this.$localStore.getAutoDownloadNextInSeries()
       }
+      if (this.$localStore?.getDynamicCoverTheme) {
+        this.dynamicCoverTheme = await this.$localStore.getDynamicCoverTheme()
+      }
+      this.$eventBus.$on('dynamic-cover-theme-changed', this.onDynamicCoverThemeChanged)
       this.applySavedEqualizer()
 
       AbsAudioPlayer.addListener('onPlaybackSession', this.onPlaybackSession)
@@ -1459,6 +1489,8 @@ export default {
 
     this.forceCloseDropdownMenu()
     this.$eventBus.$off('minimize-player', this.minimizePlayerEvt)
+    this.$eventBus.$off('dynamic-cover-theme-changed', this.onDynamicCoverThemeChanged)
+    clearTimeout(this.undoSeekTimer)
     document.body.removeEventListener('touchstart', this.touchstart)
     document.body.removeEventListener('touchend', this.touchend)
     document.body.removeEventListener('touchmove', this.touchmove)

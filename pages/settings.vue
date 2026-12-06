@@ -410,6 +410,14 @@
         <ui-toggle-switch v-model="monoDownmixEnabled" @input="toggleMonoDownmix" />
       </div>
 
+      <div class="border-t border-border/40 pt-4 flex items-center justify-between">
+        <div class="pr-3">
+          <p class="text-sm font-semibold text-fg">Dynamic Cover-Art Player Theming</p>
+          <p class="text-xs text-fg-muted">Tint the fullscreen player backdrop using the active audiobook or podcast cover art.</p>
+        </div>
+        <ui-toggle-switch v-model="dynamicCoverTheme" @input="toggleDynamicCoverTheme" />
+      </div>
+
       <div class="border-t border-border/40 pt-4 space-y-2">
         <div class="flex items-center justify-between">
           <div>
@@ -623,6 +631,7 @@ export default {
       smartRewindEnabled: true,
       autoDownloadNextInSeries: false,
       monoDownmixEnabled: false,
+      dynamicCoverTheme: false,
       equalizerSettings: {
         enabled: false,
         preset: 'flat',
@@ -1361,6 +1370,12 @@ export default {
       }
       this.$toast.info(val ? 'Mono Downmix enabled' : 'Stereo output restored')
     },
+    async toggleDynamicCoverTheme(val) {
+      await this.$hapticsImpact()
+      await this.$localStore?.setDynamicCoverTheme?.(!!val)
+      this.$eventBus.$emit('dynamic-cover-theme-changed', !!val)
+      this.$toast.info(val ? 'Dynamic Cover-Art theming enabled' : 'Dynamic Cover-Art theming disabled')
+    },
     async selectEqualizerPreset(preset) {
       await this.$hapticsImpact()
       const { getPresetBands } = require('@/utils/audioEffects')
@@ -1491,6 +1506,9 @@ export default {
       }
       if (this.$localStore?.getMonoDownmix) {
         this.monoDownmixEnabled = await this.$localStore.getMonoDownmix()
+      }
+      if (this.$localStore?.getDynamicCoverTheme) {
+        this.dynamicCoverTheme = await this.$localStore.getDynamicCoverTheme()
       }
       if (this.$localStore?.getEqualizerSettings) {
         const eq = await this.$localStore.getEqualizerSettings()

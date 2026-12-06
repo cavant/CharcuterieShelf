@@ -81,7 +81,8 @@ if (runUnit) {
     { name: 'Auto-Update Detection & Pages Sync Reliability', file: 'tests/unit/auto-update-reliability.test.js', category: 'Frontend Unit' },
     { name: 'Smart Podcast Filters & Folders', file: 'tests/unit/podcast-smart-filters.test.js', category: 'Frontend Unit' },
     { name: 'Auto-Download Next Book in Series', file: 'tests/unit/series-auto-download.test.js', category: 'Frontend Unit' },
-    { name: 'Native ExoPlayer Mono Downmix Contract & Wiring', file: 'tests/unit/mono-downmix.test.js', category: 'Frontend Unit' }
+    { name: 'Native ExoPlayer Mono Downmix Contract & Wiring', file: 'tests/unit/mono-downmix.test.js', category: 'Frontend Unit' },
+    { name: 'Dynamic Cover-Art Player Theming', file: 'tests/unit/cover-theme.test.js', category: 'Frontend Unit' }
   );
 }
 
