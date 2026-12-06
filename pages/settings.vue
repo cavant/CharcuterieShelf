@@ -406,6 +406,52 @@
       </div>
     </div>
 
+    <!-- Backup, Restore & OPML Export -->
+    <p class="uppercase text-xs font-semibold text-fg-muted mb-3 mt-10">Playback Helpers, OPML Export &amp; Backup</p>
+    <div class="rounded-2xl bg-primary/30 border border-border/40 p-5 mb-8 shadow-sm space-y-4">
+      <div class="flex items-center justify-between">
+        <div class="pr-3">
+          <p class="text-sm font-semibold text-fg">Smart Rewind on Resume</p>
+          <p class="text-xs text-fg-muted">Automatically rewind 5–30 seconds when resuming after a pause longer than 1 minute.</p>
+        </div>
+        <ui-toggle-switch v-model="smartRewindEnabled" @input="toggleSmartRewind" />
+      </div>
+
+      <div class="border-t border-border/40 pt-4 space-y-2.5">
+        <p class="text-xs font-semibold text-fg">Portable Subscriptions &amp; Settings</p>
+        <p class="text-2xs text-fg-muted">
+          Export your subscribed podcasts as standard OPML 2.0, or back up and restore your themes, updater, and playback preferences (tokens and passwords are never included).
+        </p>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+          <button
+            type="button"
+            class="min-h-[44px] px-3 py-2 rounded-xl bg-secondary text-fg font-semibold text-xs flex items-center justify-center gap-1.5 hover:bg-bg-hover active:scale-95 transition-transform"
+            @click="exportSubscriptionsOpml"
+          >
+            <span class="material-symbols text-sm text-accent">rss_feed</span>
+            <span>Export OPML</span>
+          </button>
+          <button
+            type="button"
+            class="min-h-[44px] px-3 py-2 rounded-xl bg-secondary text-fg font-semibold text-xs flex items-center justify-center gap-1.5 hover:bg-bg-hover active:scale-95 transition-transform"
+            @click="exportSettingsBackup"
+          >
+            <span class="material-symbols text-sm text-accent">download</span>
+            <span>Backup Settings</span>
+          </button>
+          <button
+            type="button"
+            class="min-h-[44px] px-3 py-2 rounded-xl bg-secondary text-fg font-semibold text-xs flex items-center justify-center gap-1.5 hover:bg-bg-hover active:scale-95 transition-transform"
+            @click="$refs.backupFileInput && $refs.backupFileInput.click()"
+          >
+            <span class="material-symbols text-sm text-accent">upload</span>
+            <span>Restore Settings</span>
+          </button>
+          <input ref="backupFileInput" type="file" accept="application/json,.json" class="hidden" @change="onImportSettingsFile" />
+        </div>
+      </div>
+    </div>
+
     <!-- Support CharcuterieShelf -->
     <p class="uppercase text-xs font-semibold text-fg-muted mb-3 mt-10">Support & Community</p>
     <div class="rounded-2xl bg-amber-500/10 border border-amber-500/20 p-5 mb-8 shadow-sm">
@@ -559,6 +605,7 @@ export default {
       ],
       lockCurrentOrientation: false,
       downloadedStorageBytes: 0,
+      smartRewindEnabled: true,
       adRemovalSettings: {
         autoSkipAds: true,
         autoStripOnDownload: false,
@@ -1264,10 +1311,114 @@ export default {
         this.downloadedStorageBytes = Number(usage?.totalBytes) || 0
       } catch (_) {}
     },
+    async toggleSmartRewind(val) {
+      await this.$hapticsImpact()
+      await this.$localStore?.setSmartRewindEnabled?.(!!val)
+      this.$toast.info(val ? 'Smart Rewind on Resume enabled' : 'Smart Rewind on Resume disabled')
+    },
+    triggerTextDownload(filename, content, mimeType) {
+      const blob = new Blob([content], { type: mimeType })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = filename
+      document.body.appendChild(a)
+      a.click()
+      document.body.removeChild(a)
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+    },
+    async exportSubscriptionsOpml() {
+      await this.$hapticsImpact()
+      try {
+        const { generateOpmlXml } = require('@/utils/backupAndOpml')
+        const libraries = this.$store.state.libraries.libraries || []
+        const podcastLib = libraries.find((l) => l.mediaType === 'podcast')
+        if (!podcastLib) {
+          this.$toast.warning('No podcast library connected')
+          return
+        }
+        const res = await this.$nativeHttp.get(`/api/libraries/${podcastLib.id}/items?minified=1&limit=500`).catch(() => null)
+        const allItems = Array.isArray(res?.results) ? res.results : []
+        const serverAddress = this.$store.getters['user/getServerAddress']
+        const userId = this.$store.state.user.user?.id
+        const subs = userId && serverAddress ? await this.$localStore.getUserPodcastSubscriptions(userId, serverAddress) : null
+        const itemsToExport = Array.isArray(subs) && subs.length ? allItems.filter((it) => subs.includes(it.id)) : allItems
+        const xml = generateOpmlXml(itemsToExport)
+        this.triggerTextDownload('charcuterieshelf-podcasts.opml', xml, 'text/xml;charset=utf-8')
+        this.$toast.success(`Exported ${itemsToExport.length} podcast(s) to OPML`)
+      } catch (err) {
+        this.$toast.error('OPML export failed: ' + (err?.message || err))
+      }
+    },
+    async exportSettingsBackup() {
+      await this.$hapticsImpact()
+      try {
+        const { buildSettingsBackupPayload } = require('@/utils/backupAndOpml')
+        const payload = buildSettingsBackupPayload(
+          {
+            theme: this.theme,
+            customAccent: this.customAccent,
+            defaultHomeSection: await this.$localStore?.getDefaultHomeSection?.(),
+            updateChannel: this.updateChannel,
+            useShizukuUpdater: this.useShizukuUpdater,
+            smartRewindEnabled: this.smartRewindEnabled,
+            adRemovalSettings: this.adRemovalSettings
+          },
+          { appVersion: this.currentAppVersion }
+        )
+        this.triggerTextDownload('charcuterieshelf-settings-backup.json', JSON.stringify(payload, null, 2), 'application/json')
+        this.$toast.success('Settings backup exported (zero secrets included)')
+      } catch (err) {
+        this.$toast.error('Backup export failed: ' + (err?.message || err))
+      }
+    },
+    async onImportSettingsFile(evt) {
+      const file = evt?.target?.files?.[0]
+      if (!file) return
+      try {
+        const text = await file.text()
+        const { parseSettingsBackupPayload } = require('@/utils/backupAndOpml')
+        const restored = parseSettingsBackupPayload(text)
+        const s = restored.settings || {}
+        if (s.theme) {
+          this.theme = s.theme
+          await this.$localStore?.setTheme?.(s.theme)
+        }
+        if (s.customAccent !== undefined) {
+          this.customAccent = s.customAccent
+          await this.$localStore?.setCustomAccent?.(s.customAccent)
+        }
+        if (s.defaultHomeSection) {
+          await this.$localStore?.setDefaultHomeSection?.(s.defaultHomeSection)
+        }
+        if (s.updateChannel && this.$appUpdater?.setChannel) {
+          await this.$appUpdater.setChannel(s.updateChannel)
+        }
+        if (typeof s.useShizukuUpdater === 'boolean' && this.$appUpdater?.setUseShizuku) {
+          await this.$appUpdater.setUseShizuku(s.useShizukuUpdater)
+        }
+        if (typeof s.smartRewindEnabled === 'boolean') {
+          this.smartRewindEnabled = s.smartRewindEnabled
+          await this.$localStore?.setSmartRewindEnabled?.(s.smartRewindEnabled)
+        }
+        if (s.adRemovalSettings) {
+          this.adRemovalSettings = { ...this.adRemovalSettings, ...s.adRemovalSettings }
+          await this.$localStore?.setAdRemovalSettings?.(this.adRemovalSettings)
+        }
+        this.$toast.success('Settings restored from backup')
+      } catch (err) {
+        this.$toast.error('Restore failed: ' + (err?.message || err))
+      } finally {
+        if (evt?.target) evt.target.value = ''
+      }
+    },
     async init() {
       this.loading = true
       this.theme = (await this.$localStore.getTheme()) || 'dark'
       this.customAccent = (await this.$localStore.getCustomAccent()) || ''
+      if (this.$localStore?.getSmartRewindEnabled) {
+        this.smartRewindEnabled = await this.$localStore.getSmartRewindEnabled()
+      }
       const savedAd = await this.$localStore?.getAdRemovalSettings?.()
       if (savedAd) this.adRemovalSettings = { ...this.adRemovalSettings, ...savedAd }
       this.refreshStorageUsage()
