@@ -724,6 +724,56 @@ export class LocalStorage {
     return safeItems
   }
 
+  // ── 5-Band Equalizer & Per-Book Playback Speed ─────────────────────────
+  async getEqualizerSettings() {
+    try {
+      const obj = (await this.preferences.get({ key: 'equalizerSettings' })) || {}
+      return obj.value ? JSON.parse(obj.value) : { enabled: false, preset: 'flat', bands: [0, 0, 0, 0, 0] }
+    } catch (error) {
+      console.error('[LocalStorage] Failed to get equalizer settings', error)
+      return { enabled: false, preset: 'flat', bands: [0, 0, 0, 0, 0] }
+    }
+  }
+
+  async setEqualizerSettings(settings) {
+    const safe = {
+      enabled: Boolean(settings?.enabled),
+      preset: String(settings?.preset || 'flat'),
+      bands: Array.isArray(settings?.bands) ? settings.bands.slice(0, 5) : [0, 0, 0, 0, 0]
+    }
+    try {
+      await this.preferences.set({ key: 'equalizerSettings', value: JSON.stringify(safe) })
+    } catch (error) {
+      console.error('[LocalStorage] Failed to set equalizer settings', error)
+    }
+    return safe
+  }
+
+  async getBookPlaybackSpeed(libraryItemId) {
+    if (!libraryItemId) return null
+    try {
+      const obj = (await this.preferences.get({ key: `bookSpeed_${libraryItemId}` })) || {}
+      const n = Number(obj.value)
+      return Number.isFinite(n) && n > 0 ? n : null
+    } catch (_) {
+      return null
+    }
+  }
+
+  async setBookPlaybackSpeed(libraryItemId, speed) {
+    if (!libraryItemId) return null
+    try {
+      if (speed === null || speed === undefined) {
+        await this.preferences.remove({ key: `bookSpeed_${libraryItemId}` })
+        return null
+      }
+      await this.preferences.set({ key: `bookSpeed_${libraryItemId}`, value: String(speed) })
+      return Number(speed)
+    } catch (_) {
+      return null
+    }
+  }
+
   // ── Persistent Up Next Playback Queue ──────────────────────────────────
   _playbackQueueKey(scopeKey) {
     const cleanScope = String(scopeKey || 'default').replace(/[^a-zA-Z0-9._-]/g, '_').toLowerCase()

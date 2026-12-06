@@ -548,6 +548,36 @@ class AbsAudioPlayer : Plugin() {
   }
 
   @PluginMethod
+  fun setEqualizer(call: PluginCall) {
+    val enabled = call.getBoolean("enabled", false) ?: false
+    val preset = call.getString("preset", "flat") ?: "flat"
+    val bandsJson = call.getArray("bands")
+    val bandLevels = if (bandsJson != null && bandsJson.length() > 0) {
+      IntArray(bandsJson.length()) { idx -> bandsJson.optInt(idx, 0).coerceIn(-1200, 1200) }
+    } else {
+      intArrayOf(0, 0, 0, 0, 0)
+    }
+    Handler(Looper.getMainLooper()).post {
+      playerNotificationService.setEqualizer(enabled, preset, bandLevels)
+      val ret = JSObject()
+      ret.put("success", true)
+      ret.put("enabled", enabled)
+      ret.put("preset", preset)
+      call.resolve(ret)
+    }
+  }
+
+  @PluginMethod
+  fun getEqualizer(call: PluginCall) {
+    val (enabled, preset, bands) = playerNotificationService.getEqualizer()
+    val ret = JSObject()
+    ret.put("enabled", enabled)
+    ret.put("preset", preset)
+    ret.put("bands", com.getcapacitor.JSArray(bands.toList()))
+    call.resolve(ret)
+  }
+
+  @PluginMethod
   fun getSleepTimerTime(call: PluginCall) {
     val time = playerNotificationService.sleepTimerManager.getSleepTimerTime()
     val ret = JSObject()

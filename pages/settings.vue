@@ -417,6 +417,28 @@
         <ui-toggle-switch v-model="smartRewindEnabled" @input="toggleSmartRewind" />
       </div>
 
+      <div class="border-t border-border/40 pt-4 space-y-2">
+        <div class="flex items-center justify-between">
+          <div>
+            <p class="text-sm font-semibold text-fg">5-Band Audio Equalizer</p>
+            <p class="text-xs text-fg-muted">Native Android audio effect preset applied alongside Voice Boost.</p>
+          </div>
+          <ui-toggle-switch v-model="equalizerSettings.enabled" @input="applyEqualizerSettings" />
+        </div>
+        <div v-if="equalizerSettings.enabled" class="flex flex-wrap gap-1.5 pt-1">
+          <button
+            v-for="preset in equalizerPresets"
+            :key="preset.value"
+            type="button"
+            class="min-h-[36px] px-3 py-1 rounded-lg text-xs font-semibold transition-colors"
+            :class="equalizerSettings.preset === preset.value ? 'bg-accent text-on-accent' : 'bg-secondary text-fg-muted hover:text-fg'"
+            @click="selectEqualizerPreset(preset.value)"
+          >
+            {{ preset.label }}
+          </button>
+        </div>
+      </div>
+
       <div class="border-t border-border/40 pt-4 space-y-2.5">
         <p class="text-xs font-semibold text-fg">Portable Subscriptions &amp; Settings</p>
         <p class="text-2xs text-fg-muted">
@@ -606,6 +628,18 @@ export default {
       lockCurrentOrientation: false,
       downloadedStorageBytes: 0,
       smartRewindEnabled: true,
+      equalizerSettings: {
+        enabled: false,
+        preset: 'flat',
+        bands: [0, 0, 0, 0, 0]
+      },
+      equalizerPresets: [
+        { value: 'flat', label: 'Flat' },
+        { value: 'voice', label: 'Voice Clarity' },
+        { value: 'bass', label: 'Bass Boost' },
+        { value: 'treble', label: 'Treble Boost' },
+        { value: 'late_night', label: 'Late Night' }
+      ],
       adRemovalSettings: {
         autoSkipAds: true,
         autoStripOnDownload: false,
@@ -1316,6 +1350,28 @@ export default {
       await this.$localStore?.setSmartRewindEnabled?.(!!val)
       this.$toast.info(val ? 'Smart Rewind on Resume enabled' : 'Smart Rewind on Resume disabled')
     },
+    async selectEqualizerPreset(preset) {
+      await this.$hapticsImpact()
+      const { getPresetBands } = require('@/utils/audioEffects')
+      this.equalizerSettings.preset = preset
+      this.equalizerSettings.bands = getPresetBands(preset)
+      await this.applyEqualizerSettings()
+    },
+    async applyEqualizerSettings() {
+      const { clampBandLevels } = require('@/utils/audioEffects')
+      const payload = {
+        enabled: Boolean(this.equalizerSettings.enabled),
+        preset: this.equalizerSettings.preset || 'flat',
+        bands: clampBandLevels(this.equalizerSettings.bands)
+      }
+      await this.$localStore?.setEqualizerSettings?.(payload)
+      try {
+        const { AbsAudioPlayer } = require('@/plugins/capacitor')
+        await AbsAudioPlayer?.setEqualizer?.(payload)
+      } catch (err) {
+        console.warn('[Settings] Failed applying native equalizer', err)
+      }
+    },
     triggerTextDownload(filename, content, mimeType) {
       const blob = new Blob([content], { type: mimeType })
       const url = URL.createObjectURL(blob)
@@ -1418,6 +1474,10 @@ export default {
       this.customAccent = (await this.$localStore.getCustomAccent()) || ''
       if (this.$localStore?.getSmartRewindEnabled) {
         this.smartRewindEnabled = await this.$localStore.getSmartRewindEnabled()
+      }
+      if (this.$localStore?.getEqualizerSettings) {
+        const eq = await this.$localStore.getEqualizerSettings()
+        if (eq) this.equalizerSettings = { ...this.equalizerSettings, ...eq }
       }
       const savedAd = await this.$localStore?.getAdRemovalSettings?.()
       if (savedAd) this.adRemovalSettings = { ...this.adRemovalSettings, ...savedAd }

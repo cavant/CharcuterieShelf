@@ -132,6 +132,10 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
   private var loudnessEnhancer: android.media.audiofx.LoudnessEnhancer? = null
   private var voiceBoostEnabled: Boolean = false
   private var voiceBoostGainMb: Int = 600
+  private var equalizer: android.media.audiofx.Equalizer? = null
+  private var equalizerEnabled: Boolean = false
+  private var equalizerPreset: String = "flat"
+  private var equalizerBandLevelsMb: IntArray = intArrayOf(0, 0, 0, 0, 0)
 
   // The following are used for the shake detection
   private var isShakeSensorRegistered: Boolean = false
@@ -216,6 +220,12 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
       Log.w(tag, "Failed releasing LoudnessEnhancer: ${t.message}")
     }
     loudnessEnhancer = null
+    try {
+      equalizer?.release()
+    } catch (t: Throwable) {
+      Log.w(tag, "Failed releasing Equalizer: ${t.message}")
+    }
+    equalizer = null
     castPlayer?.release()
     mediaSession.release()
     mediaProgressSyncer.reset()
@@ -1226,9 +1236,62 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
       loudnessEnhancer?.release()
     } catch (_: Throwable) {}
     loudnessEnhancer = null
+    try {
+      equalizer?.release()
+    } catch (_: Throwable) {}
+    equalizer = null
     if (voiceBoostEnabled && audioSessionId > 0) {
       setVoiceBoost(true, voiceBoostGainMb)
     }
+    if (equalizerEnabled && audioSessionId > 0) {
+      setEqualizer(true, equalizerPreset, equalizerBandLevelsMb)
+    }
+  }
+
+  fun setEqualizer(enabled: Boolean, preset: String = "flat", bandLevelsMb: IntArray? = null) {
+    equalizerEnabled = enabled
+    equalizerPreset = preset
+    if (bandLevelsMb != null && bandLevelsMb.isNotEmpty()) {
+      equalizerBandLevelsMb = bandLevelsMb.copyOf()
+    }
+    try {
+      if (!::mPlayer.isInitialized) return
+      val sessionId = mPlayer.audioSessionId
+      if (sessionId <= 0) {
+        equalizer?.enabled = false
+        return
+      }
+      if (!enabled) {
+        equalizer?.enabled = false
+        Log.d(tag, "Equalizer disabled")
+        return
+      }
+      if (equalizer == null) {
+        equalizer = android.media.audiofx.Equalizer(0, sessionId)
+      }
+      val eq = equalizer ?: return
+      val range = eq.bandLevelRange
+      val minLevel = range[0].toInt()
+      val maxLevel = range[1].toInt()
+      val numBands = eq.numberOfBands.toInt()
+      for (i in 0 until numBands) {
+        val targetMb = if (i < equalizerBandLevelsMb.size) equalizerBandLevelsMb[i] else 0
+        val clamped = targetMb.coerceIn(minLevel, maxLevel).toShort()
+        eq.setBandLevel(i.toShort(), clamped)
+      }
+      eq.enabled = true
+      Log.d(tag, "Equalizer enabled (preset=$equalizerPreset, bands=${equalizerBandLevelsMb.joinToString(",")}) on audioSessionId=$sessionId")
+    } catch (t: Throwable) {
+      Log.w(tag, "Equalizer unavailable on this device: ${t.message}")
+      try {
+        equalizer?.release()
+      } catch (_: Throwable) {}
+      equalizer = null
+    }
+  }
+
+  fun getEqualizer(): Triple<Boolean, String, IntArray> {
+    return Triple(equalizerEnabled, equalizerPreset, equalizerBandLevelsMb.copyOf())
   }
 
   fun closePlayback(calledOnError: Boolean? = false) {
