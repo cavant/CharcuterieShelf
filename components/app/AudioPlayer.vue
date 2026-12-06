@@ -172,6 +172,7 @@ import {
   popUndoSeek
 } from '@/utils/playbackHistory'
 import { normalizeBookSpeed } from '@/utils/audioEffects'
+import { shouldTriggerSeriesAutoDownload, findNextUnreadBookInSeries } from '@/utils/seriesAutoDownload'
 
 export default {
   props: {
@@ -234,7 +235,9 @@ export default {
       lastPausedAt: 0,
       undoSeekEntry: null,
       undoSeekTimer: null,
-      positionHistory: []
+      positionHistory: [],
+      autoDownloadNextInSeries: false,
+      seriesAutoDownloadCheckedBookId: null
     }
   },
   watch: {
@@ -683,6 +686,46 @@ export default {
 
       this.updateTimestamp()
       this.updateTrack()
+      this.checkSeriesAutoDownload()
+    },
+    async checkSeriesAutoDownload() {
+      const bookId = this.playbackSession?.libraryItemId
+      const ratio = this.totalDuration > 0 ? this.currentTime / this.totalDuration : 0
+      const isWifi = this.$store.state.networkConnectionType === 'wifi'
+      if (
+        !shouldTriggerSeriesAutoDownload({
+          enabled: this.autoDownloadNextInSeries,
+          isPodcast: this.isPodcast,
+          progressRatio: ratio,
+          isWifi,
+          alreadyTriggeredBookId: this.seriesAutoDownloadCheckedBookId,
+          currentBookId: bookId
+        })
+      ) {
+        return
+      }
+      this.seriesAutoDownloadCheckedBookId = bookId
+      try {
+        const seriesList = this.playbackSession?.mediaMetadata?.series || this.libraryItem?.media?.metadata?.series
+        const primarySeries = Array.isArray(seriesList) ? seriesList[0] : null
+        const libraryId = this.playbackSession?.libraryId || this.$store.state.libraries.currentLibraryId
+        if (!primarySeries?.id || !libraryId) return
+        const res = await this.$nativeHttp.get(`/api/libraries/${libraryId}/items?filter=series.${btoa(unescape(encodeURIComponent(primarySeries.id)))}&limit=100`).catch(() => null)
+        const books = Array.isArray(res?.results) ? res.results : []
+        const localItems = (await this.$db?.getLocalLibraryItems?.()) || []
+        const localIds = new Set(localItems.map((l) => l.libraryItemId).filter(Boolean))
+        const nextBook = findNextUnreadBookInSeries(books, bookId, {
+          isBookFinished: (b) => Boolean(this.$store.getters['user/getUserMediaProgress'](b.id)?.isFinished),
+          isBookDownloaded: (b) => localIds.has(b.id)
+        })
+        if (nextBook?.id) {
+          const { AbsDownloader } = require('@/plugins/capacitor')
+          await AbsDownloader.downloadLibraryItem({ libraryItemId: nextBook.id })
+          this.$toast.info(`Auto-downloading next in series: ${nextBook.media?.metadata?.title || 'Next Book'}`)
+        }
+      } catch (err) {
+        console.warn('[AudioPlayer] Series auto-download check failed', err)
+      }
     },
     updateTrack() {
       // Update progress track UI
@@ -889,6 +932,46 @@ export default {
 
       this.updateTimestamp()
       this.updateTrack()
+      this.checkSeriesAutoDownload()
+    },
+    async checkSeriesAutoDownload() {
+      const bookId = this.playbackSession?.libraryItemId
+      const ratio = this.totalDuration > 0 ? this.currentTime / this.totalDuration : 0
+      const isWifi = this.$store.state.networkConnectionType === 'wifi'
+      if (
+        !shouldTriggerSeriesAutoDownload({
+          enabled: this.autoDownloadNextInSeries,
+          isPodcast: this.isPodcast,
+          progressRatio: ratio,
+          isWifi,
+          alreadyTriggeredBookId: this.seriesAutoDownloadCheckedBookId,
+          currentBookId: bookId
+        })
+      ) {
+        return
+      }
+      this.seriesAutoDownloadCheckedBookId = bookId
+      try {
+        const seriesList = this.playbackSession?.mediaMetadata?.series || this.libraryItem?.media?.metadata?.series
+        const primarySeries = Array.isArray(seriesList) ? seriesList[0] : null
+        const libraryId = this.playbackSession?.libraryId || this.$store.state.libraries.currentLibraryId
+        if (!primarySeries?.id || !libraryId) return
+        const res = await this.$nativeHttp.get(`/api/libraries/${libraryId}/items?filter=series.${btoa(unescape(encodeURIComponent(primarySeries.id)))}&limit=100`).catch(() => null)
+        const books = Array.isArray(res?.results) ? res.results : []
+        const localItems = (await this.$db?.getLocalLibraryItems?.()) || []
+        const localIds = new Set(localItems.map((l) => l.libraryItemId).filter(Boolean))
+        const nextBook = findNextUnreadBookInSeries(books, bookId, {
+          isBookFinished: (b) => Boolean(this.$store.getters['user/getUserMediaProgress'](b.id)?.isFinished),
+          isBookDownloaded: (b) => localIds.has(b.id)
+        })
+        if (nextBook?.id) {
+          const { AbsDownloader } = require('@/plugins/capacitor')
+          await AbsDownloader.downloadLibraryItem({ libraryItemId: nextBook.id })
+          this.$toast.info(`Auto-downloading next in series: ${nextBook.media?.metadata?.title || 'Next Book'}`)
+        }
+      } catch (err) {
+        console.warn('[AudioPlayer] Series auto-download check failed', err)
+      }
     },
     async clickMenuAction(action) {
       await this.$hapticsImpact()
@@ -1257,6 +1340,9 @@ export default {
       await this.loadPlayerSettings()
       if (this.$localStore?.getSmartRewindEnabled) {
         this.smartRewindEnabled = await this.$localStore.getSmartRewindEnabled()
+      }
+      if (this.$localStore?.getAutoDownloadNextInSeries) {
+        this.autoDownloadNextInSeries = await this.$localStore.getAutoDownloadNextInSeries()
       }
       this.applySavedEqualizer()
 

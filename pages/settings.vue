@@ -394,6 +394,14 @@
         <ui-toggle-switch v-model="smartRewindEnabled" @input="toggleSmartRewind" />
       </div>
 
+      <div class="border-t border-border/40 pt-4 flex items-center justify-between">
+        <div class="pr-3">
+          <p class="text-sm font-semibold text-fg">Auto-Download Next Book in Series</p>
+          <p class="text-xs text-fg-muted">On Wi-Fi, pre-download the next unread book in a series once you pass 85% of the current book.</p>
+        </div>
+        <ui-toggle-switch v-model="autoDownloadNextInSeries" @input="toggleAutoDownloadNextInSeries" />
+      </div>
+
       <div class="border-t border-border/40 pt-4 space-y-2">
         <div class="flex items-center justify-between">
           <div>
@@ -605,6 +613,7 @@ export default {
       lockCurrentOrientation: false,
       downloadedStorageBytes: 0,
       smartRewindEnabled: true,
+      autoDownloadNextInSeries: false,
       equalizerSettings: {
         enabled: false,
         preset: 'flat',
@@ -1327,6 +1336,11 @@ export default {
       await this.$localStore?.setSmartRewindEnabled?.(!!val)
       this.$toast.info(val ? 'Smart Rewind on Resume enabled' : 'Smart Rewind on Resume disabled')
     },
+    async toggleAutoDownloadNextInSeries(val) {
+      await this.$hapticsImpact()
+      await this.$localStore?.setAutoDownloadNextInSeries?.(!!val)
+      this.$toast.info(val ? 'Series auto-download enabled (Wi-Fi)' : 'Series auto-download disabled')
+    },
     async selectEqualizerPreset(preset) {
       await this.$hapticsImpact()
       const { getPresetBands } = require('@/utils/audioEffects')
@@ -1451,6 +1465,9 @@ export default {
       this.customAccent = (await this.$localStore.getCustomAccent()) || ''
       if (this.$localStore?.getSmartRewindEnabled) {
         this.smartRewindEnabled = await this.$localStore.getSmartRewindEnabled()
+      }
+      if (this.$localStore?.getAutoDownloadNextInSeries) {
+        this.autoDownloadNextInSeries = await this.$localStore.getAutoDownloadNextInSeries()
       }
       if (this.$localStore?.getEqualizerSettings) {
         const eq = await this.$localStore.getEqualizerSettings()

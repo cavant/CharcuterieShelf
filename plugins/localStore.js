@@ -776,6 +776,24 @@ export class LocalStorage {
     }
   }
 
+  // ── Auto-Download Next Book in Series (Wi-Fi) ──────────────────────────
+  async getAutoDownloadNextInSeries() {
+    try {
+      const obj = (await this.preferences.get({ key: 'autoDownloadNextInSeries' })) || {}
+      return obj.value === 'true'
+    } catch (_) {
+      return false
+    }
+  }
+
+  async setAutoDownloadNextInSeries(enabled) {
+    const normalized = Boolean(enabled)
+    try {
+      await this.preferences.set({ key: 'autoDownloadNextInSeries', value: normalized ? 'true' : 'false' })
+    } catch (_) {}
+    return normalized
+  }
+
   // ── Persistent Up Next Playback Queue ──────────────────────────────────
   _playbackQueueKey(scopeKey) {
     const cleanScope = String(scopeKey || 'default').replace(/[^a-zA-Z0-9._-]/g, '_').toLowerCase()
