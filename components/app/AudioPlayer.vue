@@ -1217,8 +1217,12 @@ export default {
             bands: Array.isArray(eq.bands) ? eq.bands : [0, 0, 0, 0, 0]
           })
         }
+        const mono = await this.$localStore?.getMonoDownmix?.()
+        if (mono) {
+          await AbsAudioPlayer?.setMonoDownmix?.({ enabled: true })
+        }
       } catch (err) {
-        console.warn('[AudioPlayer] Failed applying saved equalizer', err)
+        console.warn('[AudioPlayer] Failed applying saved audio effects', err)
       }
     },
     tryApplyPendingIntroSkip() {

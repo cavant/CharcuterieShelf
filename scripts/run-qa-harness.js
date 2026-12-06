@@ -80,7 +80,8 @@ if (runUnit) {
     { name: 'Upstream Android Bug Patches (#1973, #2131, #2136) & OIDC', file: 'tests/unit/upstream-android-patches.test.js', category: 'Frontend Unit' },
     { name: 'Auto-Update Detection & Pages Sync Reliability', file: 'tests/unit/auto-update-reliability.test.js', category: 'Frontend Unit' },
     { name: 'Smart Podcast Filters & Folders', file: 'tests/unit/podcast-smart-filters.test.js', category: 'Frontend Unit' },
-    { name: 'Auto-Download Next Book in Series', file: 'tests/unit/series-auto-download.test.js', category: 'Frontend Unit' }
+    { name: 'Auto-Download Next Book in Series', file: 'tests/unit/series-auto-download.test.js', category: 'Frontend Unit' },
+    { name: 'Native ExoPlayer Mono Downmix Contract & Wiring', file: 'tests/unit/mono-downmix.test.js', category: 'Frontend Unit' }
   );
 }
 

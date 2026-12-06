@@ -136,6 +136,7 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
   private var equalizerEnabled: Boolean = false
   private var equalizerPreset: String = "flat"
   private var equalizerBandLevelsMb: IntArray = intArrayOf(0, 0, 0, 0, 0)
+  private val monoDownmixProcessor = MonoDownmixAudioProcessor()
 
   // The following are used for the shake detection
   private var isShakeSensorRegistered: Boolean = false
@@ -447,8 +448,22 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
                     )
                     .build()
 
+    val renderersFactory = object : com.google.android.exoplayer2.DefaultRenderersFactory(this) {
+      override fun buildAudioSink(
+        context: Context,
+        enableFloatOutput: Boolean,
+        enableAudioTrackPlaybackParams: Boolean,
+        enableOffload: Boolean
+      ): com.google.android.exoplayer2.audio.AudioSink {
+        return com.google.android.exoplayer2.audio.DefaultAudioSink.Builder()
+          .setAudioCapabilities(com.google.android.exoplayer2.audio.AudioCapabilities.getCapabilities(context))
+          .setAudioProcessors(arrayOf(monoDownmixProcessor))
+          .build()
+      }
+    }
+
     mPlayer =
-            ExoPlayer.Builder(this)
+            ExoPlayer.Builder(this, renderersFactory)
                     .setLoadControl(customLoadControl)
                     .setSeekBackIncrementMs(deviceSettings.jumpBackwardsTimeMs)
                     .setSeekForwardIncrementMs(deviceSettings.jumpForwardTimeMs)
@@ -1294,6 +1309,15 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
 
   fun getEqualizer(): Triple<Boolean, String, IntArray> {
     return Triple(equalizerEnabled, equalizerPreset, equalizerBandLevelsMb.copyOf())
+  }
+
+  fun setMonoDownmix(enabled: Boolean) {
+    monoDownmixProcessor.monoEnabled = enabled
+    Log.d(tag, "Mono downmix set to $enabled")
+  }
+
+  fun getMonoDownmix(): Boolean {
+    return monoDownmixProcessor.monoEnabled
   }
 
   fun closePlayback(calledOnError: Boolean? = false) {

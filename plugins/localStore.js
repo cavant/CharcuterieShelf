@@ -794,6 +794,24 @@ export class LocalStorage {
     return normalized
   }
 
+  // ── Native Mono Downmix (Single-Earbud Mode) ───────────────────────────
+  async getMonoDownmix() {
+    try {
+      const obj = (await this.preferences.get({ key: 'monoDownmixEnabled' })) || {}
+      return obj.value === 'true'
+    } catch (_) {
+      return false
+    }
+  }
+
+  async setMonoDownmix(enabled) {
+    const normalized = Boolean(enabled)
+    try {
+      await this.preferences.set({ key: 'monoDownmixEnabled', value: normalized ? 'true' : 'false' })
+    } catch (_) {}
+    return normalized
+  }
+
   // ── Persistent Up Next Playback Queue ──────────────────────────────────
   _playbackQueueKey(scopeKey) {
     const cleanScope = String(scopeKey || 'default').replace(/[^a-zA-Z0-9._-]/g, '_').toLowerCase()

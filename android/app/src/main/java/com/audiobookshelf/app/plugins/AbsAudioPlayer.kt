@@ -578,6 +578,25 @@ class AbsAudioPlayer : Plugin() {
   }
 
   @PluginMethod
+  fun setMonoDownmix(call: PluginCall) {
+    val enabled = call.getBoolean("enabled", false) ?: false
+    Handler(Looper.getMainLooper()).post {
+      playerNotificationService.setMonoDownmix(enabled)
+      val ret = JSObject()
+      ret.put("success", true)
+      ret.put("enabled", enabled)
+      call.resolve(ret)
+    }
+  }
+
+  @PluginMethod
+  fun getMonoDownmix(call: PluginCall) {
+    val ret = JSObject()
+    ret.put("enabled", playerNotificationService.getMonoDownmix())
+    call.resolve(ret)
+  }
+
+  @PluginMethod
   fun getSleepTimerTime(call: PluginCall) {
     val time = playerNotificationService.sleepTimerManager.getSleepTimerTime()
     val ret = JSObject()
