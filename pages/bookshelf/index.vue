@@ -57,7 +57,8 @@ export default {
       lastLocalFetch: 0,
       localLibraryItems: [],
       isLoading: false,
-      fetchGeneration: 0
+      fetchGeneration: 0,
+      networkReconnectTimer: null
     }
   },
   watch: {
@@ -74,7 +75,8 @@ export default {
           return
         }
 
-        setTimeout(() => {
+        clearTimeout(this.networkReconnectTimer)
+        this.networkReconnectTimer = setTimeout(() => {
           // Using timeout because making this fetch as soon as network gets connected will often fail on Android
           console.log(`[categories] networkConnected true so fetching categories. lastServerFetch=${this.lastServerFetch}`)
           this.fetchCategories()
@@ -100,6 +102,9 @@ export default {
     },
     isIos() {
       return this.$platform === 'ios'
+    },
+    currentLibrary() {
+      return this.$store.getters['libraries/getCurrentLibrary'] || null
     },
     currentLibraryName() {
       return this.$store.getters['libraries/getCurrentLibraryName']
@@ -150,7 +155,8 @@ export default {
           books.push(item)
         } else if (item.mediaType == 'podcast') {
           const podcastEpisodeItemCloner = { ...item }
-          item.media.episodes = item.media.episodes.map((ep) => {
+          const episodes = Array.isArray(item.media?.episodes) ? item.media.episodes : []
+          item.media.episodes = episodes.map((ep) => {
             ep.progress = this.$store.getters['globals/getLocalMediaProgressById'](item.id, ep.id)
             if (ep.progress && !ep.progress.isFinished && ep.progress.progress > 0) {
               podcastEpisodesContinueListening.push({
@@ -423,6 +429,7 @@ export default {
     this.fetchCategories()
   },
   beforeDestroy() {
+    clearTimeout(this.networkReconnectTimer)
     this.removeListeners()
   }
 }

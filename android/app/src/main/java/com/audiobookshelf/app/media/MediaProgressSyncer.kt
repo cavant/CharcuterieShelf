@@ -366,10 +366,19 @@ class MediaProgressSyncer(
               AbsLogger.info("MediaProgressSyncer", "sync: Session $capturedSessionId returned 404; falling back to sendLocalProgressSync")
               apiHandler.sendLocalProgressSync(capturedSession) { fallbackOk, fallbackErr ->
                 postCallback {
-                  if (fallbackOk && sessionGeneration == gen) {
-                    failedSyncs = 0
-                    playerNotificationService.alertSyncSuccess()
-                    lastSyncTime = System.currentTimeMillis()
+                  if (fallbackOk) {
+                    DeviceManager.dbManager.removePlaybackSession(capturedSessionId)
+                    if (sessionGeneration == gen) {
+                      failedSyncs = 0
+                      playerNotificationService.alertSyncSuccess()
+                      lastSyncTime = System.currentTimeMillis()
+                    }
+                  } else if (sessionGeneration == gen) {
+                    failedSyncs++
+                    if (failedSyncs == 2) {
+                      playerNotificationService.alertSyncFailing()
+                      failedSyncs = 0
+                    }
                   }
                   cb(SyncResult(true, fallbackOk, fallbackErr ?: errorMsg))
                 }

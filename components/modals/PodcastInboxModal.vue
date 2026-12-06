@@ -93,9 +93,9 @@ export default {
   },
   computed: {
     scopeKey() {
-      const userId = this.$store.state.user.user?.id || 'local'
-      const addr = this.$store.getters['user/getServerAddress'] || 'offline'
-      return `${userId}_${addr}`
+      const cfg = this.$store.state.user?.serverConnectionConfig
+      const userId = this.$store.state.user?.user?.id || 'local'
+      return `${cfg?.id || cfg?.address || 'local'}_${userId}`
     }
   },
   methods: {
@@ -115,7 +115,7 @@ export default {
       await this.$localStore?.setPodcastInbox?.(this.scopeKey, nextInbox)
       if (action !== 'archive') {
         await this.$localStore?.setPlaybackQueue?.(this.scopeKey, nextQueue)
-        this.$eventBus.$emit('playback-queue-updated', nextQueue)
+        this.$store.commit('globals/setPlaybackQueue', nextQueue)
         this.$toast.success(action === 'playNext' ? 'Added to top of Up Next' : 'Added to end of Up Next')
       }
     },

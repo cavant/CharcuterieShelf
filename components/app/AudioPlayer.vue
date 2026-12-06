@@ -2,9 +2,9 @@
   <!-- Main container - only shows when playback session exists, applies fullscreen/platform classes -->
   <div v-if="playbackSession" id="streamContainer" class="fixed top-0 left-0 layout-wrapper right-0 z-50 pointer-events-none" :class="{ fullscreen: showFullscreen, 'ios-player': $platform === 'ios', 'web-player': $platform === 'web' }">
     <!-- Fullscreen overlays: colored background and menu overlays -->
-    <div v-if="showFullscreen" class="w-full h-full z-10 absolute top-0 left-0 pointer-events-auto" :style="{ backgroundColor: coverRgb }">
+    <div v-if="showFullscreen" class="w-full h-full z-10 absolute top-0 left-0 pointer-events-auto" :style="fullscreenBackdropStyle">
       <!-- Background gradient for player -->
-      <div class="w-full h-full absolute top-0 left-0 pointer-events-none" style="background: var(--gradient-audio-player)" />
+      <div class="w-full h-full absolute top-0 left-0 pointer-events-none" :style="{ background: dynamicCoverTheme ? 'transparent' : 'var(--gradient-audio-player)' }" />
 
       <!-- Collapse button - minimizes player -->
       <div class="top-4 left-4 absolute cursor-pointer">
@@ -307,6 +307,15 @@ export default {
     },
     jumpForwardLabel() {
       return this.getJumpLabel(this.jumpForwardTime)
+    },
+    fullscreenBackdropStyle() {
+      if (this.dynamicCoverTheme) {
+        const theme = buildCoverArtPlayerTheme(this.coverRgb)
+        if (theme) {
+          return { backgroundColor: this.coverRgb, backgroundImage: theme.backdropGradient }
+        }
+      }
+      return { backgroundColor: this.coverRgb }
     },
     jumpBackwardsLabel() {
       return this.getJumpLabel(this.jumpBackwardsTime)
@@ -937,46 +946,6 @@ export default {
 
       this.updateTimestamp()
       this.updateTrack()
-      this.checkSeriesAutoDownload()
-    },
-    async checkSeriesAutoDownload() {
-      const bookId = this.playbackSession?.libraryItemId
-      const ratio = this.totalDuration > 0 ? this.currentTime / this.totalDuration : 0
-      const isWifi = this.$store.state.networkConnectionType === 'wifi'
-      if (
-        !shouldTriggerSeriesAutoDownload({
-          enabled: this.autoDownloadNextInSeries,
-          isPodcast: this.isPodcast,
-          progressRatio: ratio,
-          isWifi,
-          alreadyTriggeredBookId: this.seriesAutoDownloadCheckedBookId,
-          currentBookId: bookId
-        })
-      ) {
-        return
-      }
-      this.seriesAutoDownloadCheckedBookId = bookId
-      try {
-        const seriesList = this.playbackSession?.mediaMetadata?.series || this.libraryItem?.media?.metadata?.series
-        const primarySeries = Array.isArray(seriesList) ? seriesList[0] : null
-        const libraryId = this.playbackSession?.libraryId || this.$store.state.libraries.currentLibraryId
-        if (!primarySeries?.id || !libraryId) return
-        const res = await this.$nativeHttp.get(`/api/libraries/${libraryId}/items?filter=series.${btoa(unescape(encodeURIComponent(primarySeries.id)))}&limit=100`).catch(() => null)
-        const books = Array.isArray(res?.results) ? res.results : []
-        const localItems = (await this.$db?.getLocalLibraryItems?.()) || []
-        const localIds = new Set(localItems.map((l) => l.libraryItemId).filter(Boolean))
-        const nextBook = findNextUnreadBookInSeries(books, bookId, {
-          isBookFinished: (b) => Boolean(this.$store.getters['user/getUserMediaProgress'](b.id)?.isFinished),
-          isBookDownloaded: (b) => localIds.has(b.id)
-        })
-        if (nextBook?.id) {
-          const { AbsDownloader } = require('@/plugins/capacitor')
-          await AbsDownloader.downloadLibraryItem({ libraryItemId: nextBook.id })
-          this.$toast.info(`Auto-downloading next in series: ${nextBook.media?.metadata?.title || 'Next Book'}`)
-        }
-      } catch (err) {
-        console.warn('[AudioPlayer] Series auto-download check failed', err)
-      }
     },
     async clickMenuAction(action) {
       await this.$hapticsImpact()
@@ -1056,13 +1025,8 @@ export default {
       this.currentAdSegments = []
       this.lastPausedAt = 0
       this.undoSeekEntry = null
+      this.positionHistory = []
       clearTimeout(this.undoSeekTimer)
-      const histKey = this.getCurrentHistoryKey()
-      if (histKey && this.$localStore?.getPlaybackPositionHistory) {
-        this.$localStore.getPlaybackPositionHistory(histKey).then((hist) => {
-          this.positionHistory = hist || []
-        })
-      }
       this.skippedAdSegmentKeys = {}
       this.currentPodcastSettings = null
     },
@@ -1155,13 +1119,8 @@ export default {
       this.currentAdSegments = []
       this.lastPausedAt = 0
       this.undoSeekEntry = null
+      this.positionHistory = []
       clearTimeout(this.undoSeekTimer)
-      const histKey = this.getCurrentHistoryKey()
-      if (histKey && this.$localStore?.getPlaybackPositionHistory) {
-        this.$localStore.getPlaybackPositionHistory(histKey).then((hist) => {
-          this.positionHistory = hist || []
-        })
-      }
       this.skippedAdSegmentKeys = {}
       this.currentPodcastSettings = null
       this.seekLoading = false

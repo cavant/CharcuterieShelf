@@ -399,13 +399,15 @@ class ApiHandler(var ctx:Context) {
     try {
       Log.d(tag, "handleRefreshFailure: Token refresh failed, clearing session")
 
+      // Capture config ID BEFORE clearing serverConnectionConfig so secureStorage removal succeeds
+      val serverConnectionConfigId = DeviceManager.serverConnectionConfigId
+
       // Clear the current server connection
       DeviceManager.serverConnectionConfig = null
       DeviceManager.deviceData.lastServerConnectionConfigId = null
       DeviceManager.dbManager.saveDeviceData(DeviceManager.deviceData)
 
       // Remove refresh token from secure storage
-      val serverConnectionConfigId = DeviceManager.serverConnectionConfigId
       if (serverConnectionConfigId.isNotEmpty()) {
         secureStorage.removeRefreshToken(serverConnectionConfigId)
       }

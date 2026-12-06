@@ -18,6 +18,7 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -36,7 +37,9 @@ class AbsAppUpdater : Plugin() {
   private val tag = "AbsAppUpdater"
   private val updaterScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private val shizukuPermissionRequestCode = 9417
+  @Volatile
   private var pendingShizukuCall: PluginCall? = null
+  private val downloadInFlight = AtomicBoolean(false)
 
   private val shizukuPermissionListener = Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
     if (requestCode != shizukuPermissionRequestCode) return@OnRequestPermissionResultListener
@@ -218,7 +221,9 @@ class AbsAppUpdater : Plugin() {
         data = Uri.parse("package:${context.packageName}")
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
       }
-      activity.startActivity(intent)
+      activity.runOnUiThread {
+        activity.startActivity(intent)
+      }
     }
     call.resolve()
   }
@@ -268,6 +273,9 @@ class AbsAppUpdater : Plugin() {
 
     val safeFileName = sanitizeApkFileName(call.getString("fileName"))
     val useShizuku = call.getBoolean("useShizuku", false) ?: false
+    if (!downloadInFlight.compareAndSet(false, true)) {
+      return call.reject("An update download is already in progress")
+    }
 
     updaterScope.launch {
       val downloadDir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.filesDir
@@ -350,6 +358,8 @@ class AbsAppUpdater : Plugin() {
         }
         Log.e(tag, "Error downloading update", e)
         call.reject("Download failed: ${e.message}")
+      } finally {
+        downloadInFlight.set(false)
       }
     }
   }

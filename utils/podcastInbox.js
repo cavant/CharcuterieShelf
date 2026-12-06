@@ -47,13 +47,34 @@ function triageInboxEpisode(inbox, queue, { libraryItemId, episodeId, action = '
     return { nextInbox, nextQueue: q, triaged: target || null }
   }
 
-  const dedupedQueue = q.filter((item) => inboxEntryKey(item?.libraryItemId, item?.episodeId) !== targetKey)
+  const dedupedQueue = q.filter((item) => {
+    const lid = item?.libraryItemId || item?.item?.id || item?.item?.libraryItemId
+    const eid = item?.episodeId || item?.episode?.id
+    return inboxEntryKey(lid, eid) !== targetKey
+  })
   const queueEntry = {
+    key: targetKey,
     libraryItemId: target.libraryItemId,
     episodeId: target.episodeId,
     title: target.title,
     subtitle: target.podcastTitle,
-    duration: target.duration
+    duration: target.duration,
+    addedAt: Date.now(),
+    item: {
+      id: target.libraryItemId,
+      libraryItemId: target.libraryItemId,
+      mediaType: 'podcast',
+      media: {
+        metadata: {
+          title: target.podcastTitle || 'Podcast'
+        }
+      }
+    },
+    episode: {
+      id: target.episodeId,
+      title: target.title,
+      duration: target.duration
+    }
   }
 
   if (action === 'playNext') {

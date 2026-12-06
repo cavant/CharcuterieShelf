@@ -457,6 +457,8 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
       ): com.google.android.exoplayer2.audio.AudioSink {
         return com.google.android.exoplayer2.audio.DefaultAudioSink.Builder()
           .setAudioCapabilities(com.google.android.exoplayer2.audio.AudioCapabilities.getCapabilities(context))
+          .setEnableFloatOutput(enableFloatOutput)
+          .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
           .setAudioProcessors(arrayOf(monoDownmixProcessor))
           .build()
       }

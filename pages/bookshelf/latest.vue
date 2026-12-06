@@ -149,7 +149,7 @@ export default {
       } else {
         this.localLibraryItems.push(item)
       }
-    }
+    },
     onPodcastSubscriptionChanged() {
       this.loadRecentEpisodes(0)
     }

@@ -1444,6 +1444,10 @@ export default {
             updateChannel: this.updateChannel,
             useShizukuUpdater: this.useShizukuUpdater,
             smartRewindEnabled: this.smartRewindEnabled,
+            equalizerSettings: this.equalizerSettings,
+            monoDownmixEnabled: this.monoDownmixEnabled,
+            autoDownloadNextInSeries: this.autoDownloadNextInSeries,
+            dynamicCoverTheme: this.dynamicCoverTheme,
             adRemovalSettings: this.adRemovalSettings
           },
           { appVersion: this.currentAppVersion }
@@ -1482,6 +1486,22 @@ export default {
         if (typeof s.smartRewindEnabled === 'boolean') {
           this.smartRewindEnabled = s.smartRewindEnabled
           await this.$localStore?.setSmartRewindEnabled?.(s.smartRewindEnabled)
+        }
+        if (s.equalizerSettings) {
+          this.equalizerSettings = { ...this.equalizerSettings, ...s.equalizerSettings }
+          await this.applyEqualizerSettings()
+        }
+        if (typeof s.monoDownmixEnabled === 'boolean') {
+          this.monoDownmixEnabled = s.monoDownmixEnabled
+          await this.toggleMonoDownmix(s.monoDownmixEnabled)
+        }
+        if (typeof s.autoDownloadNextInSeries === 'boolean') {
+          this.autoDownloadNextInSeries = s.autoDownloadNextInSeries
+          await this.$localStore?.setAutoDownloadNextInSeries?.(s.autoDownloadNextInSeries)
+        }
+        if (typeof s.dynamicCoverTheme === 'boolean') {
+          this.dynamicCoverTheme = s.dynamicCoverTheme
+          await this.toggleDynamicCoverTheme(s.dynamicCoverTheme)
         }
         if (s.adRemovalSettings) {
           this.adRemovalSettings = { ...this.adRemovalSettings, ...s.adRemovalSettings }

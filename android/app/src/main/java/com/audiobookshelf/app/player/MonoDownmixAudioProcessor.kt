@@ -25,6 +25,7 @@ class MonoDownmixAudioProcessor : BaseAudioProcessor() {
     if (remaining <= 0) return
 
     val out = replaceOutputBuffer(remaining)
+    out.order(inputBuffer.order())
     if (!monoEnabled) {
       out.put(inputBuffer)
       out.flip()

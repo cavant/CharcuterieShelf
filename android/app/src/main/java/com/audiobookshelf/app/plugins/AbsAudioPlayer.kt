@@ -40,6 +40,9 @@ class AbsAudioPlayer : Plugin() {
   var castManager:CastManager? = null
 
   lateinit var playerNotificationService: PlayerNotificationService
+  private var pendingVoiceBoost: Pair<Boolean, Int>? = null
+  private var pendingEqualizer: Triple<Boolean, String, IntArray>? = null
+  private var pendingMonoDownmix: Boolean? = null
 
   private var isCastAvailable:Boolean = false
 
@@ -60,6 +63,9 @@ class AbsAudioPlayer : Plugin() {
       try {
         if (mainActivity.isPlayerNotificationServiceInitialized()) {
           playerNotificationService = mainActivity.foregroundService
+          pendingVoiceBoost?.let { (en, gain) -> playerNotificationService.setVoiceBoost(en, gain) }
+          pendingEqualizer?.let { (en, preset, bands) -> playerNotificationService.setEqualizer(en, preset, bands) }
+          pendingMonoDownmix?.let { en -> playerNotificationService.setMonoDownmix(en) }
 
           playerNotificationService.clientEventEmitter = (object : PlayerNotificationService.ClientEventEmitter {
           override fun onPlaybackSession(playbackSession: PlaybackSession) {
@@ -528,8 +534,11 @@ class AbsAudioPlayer : Plugin() {
   fun setVoiceBoost(call: PluginCall) {
     val enabled = call.getBoolean("enabled", false) ?: false
     val gainMb = (call.getInt("gainMb") ?: 600).coerceIn(0, 900)
+    pendingVoiceBoost = Pair(enabled, gainMb)
     Handler(Looper.getMainLooper()).post {
-      playerNotificationService.setVoiceBoost(enabled, gainMb)
+      if (::playerNotificationService.isInitialized) {
+        playerNotificationService.setVoiceBoost(enabled, gainMb)
+      }
       val ret = JSObject()
       ret.put("success", true)
       ret.put("enabled", enabled)
@@ -540,7 +549,11 @@ class AbsAudioPlayer : Plugin() {
 
   @PluginMethod
   fun getVoiceBoost(call: PluginCall) {
-    val (enabled, gainMb) = playerNotificationService.getVoiceBoost()
+    val (enabled, gainMb) = if (::playerNotificationService.isInitialized) {
+      playerNotificationService.getVoiceBoost()
+    } else {
+      pendingVoiceBoost ?: Pair(false, 600)
+    }
     val ret = JSObject()
     ret.put("enabled", enabled)
     ret.put("gainMb", gainMb)
@@ -557,8 +570,11 @@ class AbsAudioPlayer : Plugin() {
     } else {
       intArrayOf(0, 0, 0, 0, 0)
     }
+    pendingEqualizer = Triple(enabled, preset, bandLevels)
     Handler(Looper.getMainLooper()).post {
-      playerNotificationService.setEqualizer(enabled, preset, bandLevels)
+      if (::playerNotificationService.isInitialized) {
+        playerNotificationService.setEqualizer(enabled, preset, bandLevels)
+      }
       val ret = JSObject()
       ret.put("success", true)
       ret.put("enabled", enabled)
@@ -569,7 +585,11 @@ class AbsAudioPlayer : Plugin() {
 
   @PluginMethod
   fun getEqualizer(call: PluginCall) {
-    val (enabled, preset, bands) = playerNotificationService.getEqualizer()
+    val (enabled, preset, bands) = if (::playerNotificationService.isInitialized) {
+      playerNotificationService.getEqualizer()
+    } else {
+      pendingEqualizer ?: Triple(false, "flat", intArrayOf(0, 0, 0, 0, 0))
+    }
     val ret = JSObject()
     ret.put("enabled", enabled)
     ret.put("preset", preset)
@@ -580,8 +600,11 @@ class AbsAudioPlayer : Plugin() {
   @PluginMethod
   fun setMonoDownmix(call: PluginCall) {
     val enabled = call.getBoolean("enabled", false) ?: false
+    pendingMonoDownmix = enabled
     Handler(Looper.getMainLooper()).post {
-      playerNotificationService.setMonoDownmix(enabled)
+      if (::playerNotificationService.isInitialized) {
+        playerNotificationService.setMonoDownmix(enabled)
+      }
       val ret = JSObject()
       ret.put("success", true)
       ret.put("enabled", enabled)
@@ -592,7 +615,12 @@ class AbsAudioPlayer : Plugin() {
   @PluginMethod
   fun getMonoDownmix(call: PluginCall) {
     val ret = JSObject()
-    ret.put("enabled", playerNotificationService.getMonoDownmix())
+    val enabled = if (::playerNotificationService.isInitialized) {
+      playerNotificationService.getMonoDownmix()
+    } else {
+      pendingMonoDownmix ?: false
+    }
+    ret.put("enabled", enabled)
     call.resolve(ret)
   }
 

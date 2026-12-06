@@ -38,14 +38,13 @@ export default (context, inject) => {
   const syncChannelPreference = async () => {
     try {
       const store = getLocalStore()
-      if (store?.getUpdateChannel) {
-        state.channel = await store.getUpdateChannel(inferDefaultChannel(state.currentVersion))
-      }
+      // Always track beta/latest releases while upstream is beta
+      state.channel = 'beta'
       if (store?.getUseShizukuUpdater) {
         state.useShizuku = await store.getUseShizukuUpdater()
       }
     } catch (err) {
-      console.warn('[AppUpdater] Failed to read update channel preference', err)
+      console.warn('[AppUpdater] Failed to read updater preferences', err)
     }
     return state.channel
   }
@@ -221,9 +220,9 @@ export default (context, inject) => {
 
         state.lastCheckedAt = Date.now()
         // 1. Primary: GitHub Pages manifest (avoids unauthenticated GitHub API rate limits)
+        // Only fall back to GitHub Releases API if Pages manifest is unavailable OR on manual refresh when Pages appears stale.
         let candidate = await fetchPagesManifest(channel)
-        // If Pages manifest is stale (<= currentVersion), also verify against GitHub Releases API
-        if (candidate && !isNewerVersion(state.currentVersion, candidate.tagName)) {
+        if (isManual && candidate && !isNewerVersion(state.currentVersion, candidate.tagName)) {
           candidate = null
         }
 

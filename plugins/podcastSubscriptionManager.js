@@ -182,9 +182,9 @@ class PodcastSubscriptionManager {
       } else if (this.localStore?.getPodcastInbox && this.localStore?.setPodcastInbox) {
         try {
           const { addEpisodesToInbox } = require('@/utils/podcastInbox')
+          const cfg = this.store.state.user?.serverConnectionConfig
           const userId = this.store.state.user?.user?.id || 'local'
-          const addr = this.store.getters['user/getServerAddress'] || 'offline'
-          const scopeKey = `${userId}_${addr}`
+          const scopeKey = `${cfg?.id || cfg?.address || 'local'}_${userId}`
           const currentInbox = await this.localStore.getPodcastInbox(scopeKey)
           const nextInbox = addEpisodesToInbox(currentInbox, [
             {

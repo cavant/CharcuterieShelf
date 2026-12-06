@@ -342,20 +342,21 @@ export default {
     dismissModal() {
       this.dismissedForSession = true
       this.show = false
-    }
-  },
-  mounted() {
-    this.$eventBus.$on('open-app-update-modal', (release) => {
+    },
+    onOpenUpdateModal(release) {
       if (release) this.releaseData = release
       this.show = true
-    })
-
-    this.$eventBus.$on('app-update-available', (release) => {
+    },
+    onUpdateAvailable(release) {
       this.releaseData = release
       if (!this.dismissedForSession) {
         this.show = true
       }
-    })
+    }
+  },
+  mounted() {
+    this.$eventBus.$on('open-app-update-modal', this.onOpenUpdateModal)
+    this.$eventBus.$on('app-update-available', this.onUpdateAvailable)
 
     if (this.$appUpdater?.updateAvailable && this.$appUpdater?.latestRelease && !this.dismissedForSession) {
       this.releaseData = this.$appUpdater.latestRelease
@@ -363,8 +364,8 @@ export default {
     }
   },
   beforeDestroy() {
-    this.$eventBus.$off('open-app-update-modal')
-    this.$eventBus.$off('app-update-available')
+    this.$eventBus.$off('open-app-update-modal', this.onOpenUpdateModal)
+    this.$eventBus.$off('app-update-available', this.onUpdateAvailable)
   }
 }
 </script>
