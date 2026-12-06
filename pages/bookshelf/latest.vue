@@ -1,14 +1,44 @@
 <template>
   <div class="w-full p-4">
-    <h1 class="text-xl mb-2 font-semibold">{{ $strings.HeaderLatestEpisodes }}</h1>
+    <div class="flex items-center justify-between mb-2">
+      <h1 class="text-xl font-semibold">{{ $strings.HeaderLatestEpisodes }}</h1>
+      <button
+        type="button"
+        class="min-h-[36px] px-2.5 py-1 rounded-lg bg-secondary text-xs font-semibold text-fg flex items-center gap-1"
+        @click="$eventBus.$emit('open-podcast-inbox')"
+      >
+        <span class="material-symbols text-sm text-accent">inbox</span>
+        <span>Inbox</span>
+      </button>
+    </div>
 
-    <template v-for="episode in recentEpisodes">
+    <!-- Pocket Casts-style Smart Filter Chips -->
+    <div class="flex items-center gap-1.5 overflow-x-auto pb-3 mb-2">
+      <button
+        v-for="chip in smartFilterChips"
+        :key="chip.id"
+        type="button"
+        class="shrink-0 min-h-[34px] px-3 py-1 rounded-full text-xs font-semibold transition-colors"
+        :class="activeSmartFilter === chip.id ? 'bg-accent text-on-accent shadow-sm' : 'bg-secondary text-fg-muted hover:text-fg'"
+        @click="activeSmartFilter = chip.id"
+      >
+        {{ chip.label }}
+      </button>
+    </div>
+
+    <p v-if="!filteredRecentEpisodes.length && !processing" class="text-xs text-fg-muted py-6 text-center">
+      No episodes match this filter.
+    </p>
+
+    <template v-for="episode in filteredRecentEpisodes">
       <tables-podcast-latest-episode-row :episode="episode" :local-episode="localEpisodeMap[episode.id]" :library-item-id="episode.libraryItemId" :local-library-item-id="localEpisodeMap[episode.id]?.localLibraryItemId" :key="episode.id" @addToPlaylist="addEpisodeToPlaylist" />
     </template>
   </div>
 </template>
 
 <script>
+import { applySmartFilter } from '@/utils/podcastSmartFilters'
+
 export default {
   data() {
     return {
@@ -17,7 +47,15 @@ export default {
       totalEpisodes: 0,
       currentPage: 0,
       localLibraryItems: [],
-      loadedLibraryId: null
+      loadedLibraryId: null,
+      activeSmartFilter: 'all',
+      smartFilterChips: [
+        { id: 'all', label: 'All' },
+        { id: 'unplayed_downloaded', label: 'Unplayed & Downloaded' },
+        { id: 'under_30_min', label: 'Under 30 min' },
+        { id: 'new_this_week', label: 'New This Week' },
+        { id: 'in_progress', label: 'In Progress' }
+      ]
     }
   },
   watch: {},
@@ -45,6 +83,16 @@ export default {
         }
       })
       return epmap
+    },
+    filteredRecentEpisodes() {
+      if (this.activeSmartFilter === 'all') return this.recentEpisodes
+      const enriched = this.recentEpisodes.map((ep) => ({
+        ...ep,
+        localEpisode: this.localEpisodeMap[ep.id] || null,
+        isDownloaded: Boolean(this.localEpisodeMap[ep.id]),
+        progress: this.$store.getters['user/getUserMediaProgress'](ep.libraryItemId, ep.id) || ep.progress || null
+      }))
+      return applySmartFilter(enriched, this.activeSmartFilter)
     }
   },
   methods: {
@@ -68,7 +116,7 @@ export default {
         return null
       })
       this.processing = false
-      let episodes = episodePayload.episodes || []
+      let episodes = episodePayload?.episodes || []
       const userId = this.$store.state.user.user?.id
       const serverAddress = this.$store.getters['user/getServerAddress']
       if (userId && serverAddress) {
@@ -102,19 +150,22 @@ export default {
         this.localLibraryItems.push(item)
       }
     }
+    onPodcastSubscriptionChanged() {
+      this.loadRecentEpisodes(0)
+    }
   },
   mounted() {
     this.loadRecentEpisodes()
     this.loadLocalPodcastLibraryItems()
     this.$eventBus.$on('library-changed', this.libraryChanged)
     this.$eventBus.$on('new-local-library-item', this.newLocalLibraryItem)
-    this.$eventBus.$on('podcast-subscription-changed', () => this.loadRecentEpisodes(0))
+    this.$eventBus.$on('podcast-subscription-changed', this.onPodcastSubscriptionChanged)
     this.$eventBus.$on('local-episode-deleted', this.loadLocalPodcastLibraryItems)
   },
   beforeDestroy() {
     this.$eventBus.$off('library-changed', this.libraryChanged)
     this.$eventBus.$off('new-local-library-item', this.newLocalLibraryItem)
-    this.$eventBus.$off('podcast-subscription-changed', () => this.loadRecentEpisodes(0))
+    this.$eventBus.$off('podcast-subscription-changed', this.onPodcastSubscriptionChanged)
     this.$eventBus.$off('local-episode-deleted', this.loadLocalPodcastLibraryItems)
   }
 }
