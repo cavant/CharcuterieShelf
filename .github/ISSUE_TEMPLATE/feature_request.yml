@@ -39,6 +39,7 @@ body:
       label: Current App Version You Use
       multiple: false
       options:
+        - '0.14.23-beta'
         - '0.14.22-beta'
         - '0.14.21-beta'
         - '0.14.20-beta'

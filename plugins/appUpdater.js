@@ -71,7 +71,7 @@ export default (context, inject) => {
 
   const fetchPagesManifest = async (channel) => {
     const manifestName = channel === 'beta' ? 'latest-beta.json' : 'latest.json'
-    const url = `${PAGES_BASE_URL}/${manifestName}`
+    const url = `${PAGES_BASE_URL}/${manifestName}?t=${Date.now()}`
     try {
       const response = await fetch(url, {
         headers: { Accept: 'application/json' },

@@ -57,5 +57,11 @@ test('AppUpdateModal.vue and pages/settings.vue wire Shizuku controls cleanly', 
   assert.ok(settings.includes('Install Updates via Shizuku'), 'Settings missing Shizuku toggle')
 })
 
+test('AndroidManifest.xml declares ShizukuProvider and Android 11+ <queries> visibility for Shizuku', () => {
+  const manifest = fs.readFileSync(path.join(root, 'android/app/src/main/AndroidManifest.xml'), 'utf8')
+  assert.ok(manifest.includes('rikka.shizuku.ShizukuProvider'), 'Missing ShizukuProvider in AndroidManifest.xml')
+  assert.ok(manifest.includes('moe.shizuku.privileged.api'), 'Missing <queries> visibility for moe.shizuku.privileged.api on Android 11+')
+})
+
 console.log(`Shizuku Updater Tests: ${passed} passed, ${failed} failed`)
 if (failed > 0) process.exit(1)
