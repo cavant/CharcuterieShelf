@@ -653,6 +653,50 @@ export class LocalStorage {
     return normalized
   }
 
+  // ── Smart Rewind & Playback Position History ───────────────────────────
+  async getSmartRewindEnabled() {
+    try {
+      const obj = (await this.preferences.get({ key: 'smartRewindEnabled' })) || {}
+      return obj.value === undefined || obj.value === null ? true : obj.value === 'true'
+    } catch (error) {
+      console.error('[LocalStorage] Failed to get smart rewind setting', error)
+      return true
+    }
+  }
+
+  async setSmartRewindEnabled(enabled) {
+    const normalized = Boolean(enabled)
+    try {
+      await this.preferences.set({ key: 'smartRewindEnabled', value: normalized ? 'true' : 'false' })
+    } catch (error) {
+      console.error('[LocalStorage] Failed to set smart rewind setting', error)
+    }
+    return normalized
+  }
+
+  async getPlaybackPositionHistory(itemKey) {
+    if (!itemKey) return []
+    try {
+      const obj = (await this.preferences.get({ key: `posHistory_${itemKey}` })) || {}
+      const parsed = obj.value ? JSON.parse(obj.value) : []
+      return Array.isArray(parsed) ? parsed : []
+    } catch (error) {
+      console.error('[LocalStorage] Failed to get playback position history', error)
+      return []
+    }
+  }
+
+  async setPlaybackPositionHistory(itemKey, entries) {
+    if (!itemKey) return []
+    const safeEntries = Array.isArray(entries) ? entries.slice(0, 25) : []
+    try {
+      await this.preferences.set({ key: `posHistory_${itemKey}`, value: JSON.stringify(safeEntries) })
+    } catch (error) {
+      console.error('[LocalStorage] Failed to set playback position history', error)
+    }
+    return safeEntries
+  }
+
   // ── Persistent Up Next Playback Queue ──────────────────────────────────
   _playbackQueueKey(scopeKey) {
     const cleanScope = String(scopeKey || 'default').replace(/[^a-zA-Z0-9._-]/g, '_').toLowerCase()

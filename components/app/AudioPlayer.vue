@@ -117,6 +117,17 @@
           </div>
           <span v-show="showFullscreen && !playerSettings.lockUi" class="material-symbols next-icon text-fg cursor-pointer" :class="nextChapter && !showLoadingState ? 'text-opacity-75' : 'text-opacity-10'" @click.stop="jumpNextChapter">last_page</span>
         </div>
+        <!-- Floating 1-tap Undo Seek pill -->
+        <div v-if="showFullscreen && undoSeekEntry" class="flex justify-center mt-2">
+          <button
+            type="button"
+            class="px-3 py-1 rounded-full bg-secondary/90 border border-border text-xs font-semibold text-fg flex items-center gap-1.5 shadow-md active:scale-95 transition-transform"
+            @click.stop="undoLastSeek"
+          >
+            <span class="material-symbols text-sm text-accent">undo</span>
+            <span>Undo seek to {{ $secondsToTimestamp(undoSeekEntry.fromTime) }}</span>
+          </button>
+        </div>
       </div>
 
       <!-- Chapter progress bar -->
@@ -154,6 +165,12 @@ import { getAverageColorFromCoverUrl } from '@/utils/coverAverageColor'
 import WrappingMarquee from '@/assets/WrappingMarquee.js'
 import jumpLabelMixin from '@/mixins/jumpLabel'
 import { shouldTriggerOutroSkip } from '@/utils/playbackUtils'
+import {
+  calculateSmartRewindSeconds,
+  buildItemHistoryKey,
+  recordPositionEvent,
+  popUndoSeek
+} from '@/utils/playbackHistory'
 
 export default {
   props: {
@@ -211,7 +228,12 @@ export default {
       coverRgb: 'rgb(55, 56, 56)',
       coverBgIsLight: false,
       titleMarquee: null,
-      isRefreshingUI: false
+      isRefreshingUI: false,
+      smartRewindEnabled: true,
+      lastPausedAt: 0,
+      undoSeekEntry: null,
+      undoSeekTimer: null,
+      positionHistory: []
     }
   },
   watch: {
@@ -686,11 +708,18 @@ export default {
         if (this.$refs.totalBufferedTrack) this.$refs.totalBufferedTrack.style.width = totalBufferedPercent * 100 + '%'
       }
     },
-    seek(time) {
+    seek(time, options = {}) {
       if (this.showLoadingState) return
       if (this.seekLoading) {
         console.error('Already seek loading', this.seekedTime)
         return
+      }
+
+      const recordUndo = options?.recordUndo !== false
+      const reason = options?.reason || 'seek'
+      const prevTime = this.currentTime
+      if (recordUndo && Number.isFinite(prevTime) && Number.isFinite(time) && Math.abs(time - prevTime) >= 3) {
+        this.recordSeekBreadcrumb(prevTime, time, reason)
       }
 
       this.seekedTime = time
@@ -705,6 +734,37 @@ export default {
 
         this.$refs.playedTrack.classList.remove('bg-gray-200')
         this.$refs.playedTrack.classList.add('bg-yellow-300')
+      }
+    },
+    getCurrentHistoryKey() {
+      const itemId = this.playbackSession?.libraryItemId || this.playbackSession?.localLibraryItem?.libraryItemId || this.mediaId
+      const epId = this.playbackSession?.episodeId || null
+      return itemId ? buildItemHistoryKey(itemId, epId) : null
+    },
+    async recordSeekBreadcrumb(fromTime, toTime, reason = 'seek') {
+      this.positionHistory = recordPositionEvent(this.positionHistory, { fromTime, toTime, reason })
+      this.undoSeekEntry = this.positionHistory[0] || null
+      clearTimeout(this.undoSeekTimer)
+      this.undoSeekTimer = setTimeout(() => {
+        this.undoSeekEntry = null
+      }, 8000)
+
+      const key = this.getCurrentHistoryKey()
+      if (key && this.$localStore?.setPlaybackPositionHistory) {
+        await this.$localStore.setPlaybackPositionHistory(key, this.positionHistory)
+      }
+    },
+    async undoLastSeek() {
+      const { entry, nextHistory } = popUndoSeek(this.positionHistory)
+      this.positionHistory = nextHistory
+      this.undoSeekEntry = null
+      clearTimeout(this.undoSeekTimer)
+      if (!entry) return
+
+      this.seek(entry.fromTime, { recordUndo: false, reason: 'undo' })
+      const key = this.getCurrentHistoryKey()
+      if (key && this.$localStore?.setPlaybackPositionHistory) {
+        await this.$localStore.setPlaybackPositionHistory(key, this.positionHistory)
       }
     },
     async touchstartCursor(e) {
@@ -897,6 +957,15 @@ export default {
       this.outroSkippedSessionId = null
       this.pendingIntroSkipSeconds = 0
       this.currentAdSegments = []
+      this.lastPausedAt = 0
+      this.undoSeekEntry = null
+      clearTimeout(this.undoSeekTimer)
+      const histKey = this.getCurrentHistoryKey()
+      if (histKey && this.$localStore?.getPlaybackPositionHistory) {
+        this.$localStore.getPlaybackPositionHistory(histKey).then((hist) => {
+          this.positionHistory = hist || []
+        })
+      }
       this.skippedAdSegmentKeys = {}
       this.currentPodcastSettings = null
     },
@@ -929,11 +998,25 @@ export default {
     //
     onPlayingUpdate(data) {
       console.log('onPlayingUpdate', JSON.stringify(data))
+      const wasPlaying = this.isPlaying
       this.isPlaying = !!data.value
       this.$store.commit('setPlayerPlaying', this.isPlaying)
       if (this.isPlaying) {
+        if (!wasPlaying && this.lastPausedAt > 0) {
+          const pauseMs = Date.now() - this.lastPausedAt
+          this.lastPausedAt = 0
+          const rewindSec = calculateSmartRewindSeconds(pauseMs, { enabled: this.smartRewindEnabled })
+          if (rewindSec > 0 && this.currentTime > 3) {
+            const targetTime = Math.max(0, this.currentTime - rewindSec)
+            this.seek(targetTime, { recordUndo: false, reason: 'smart-rewind' })
+            this.$toast.info(`Smart rewind -${rewindSec}s`)
+          }
+        }
         this.startPlayInterval()
       } else {
+        if (wasPlaying) {
+          this.lastPausedAt = Date.now()
+        }
         this.stopPlayInterval()
       }
     },
@@ -973,6 +1056,15 @@ export default {
       this.outroSkippedSessionId = null
       this.pendingIntroSkipSeconds = 0
       this.currentAdSegments = []
+      this.lastPausedAt = 0
+      this.undoSeekEntry = null
+      clearTimeout(this.undoSeekTimer)
+      const histKey = this.getCurrentHistoryKey()
+      if (histKey && this.$localStore?.getPlaybackPositionHistory) {
+        this.$localStore.getPlaybackPositionHistory(histKey).then((hist) => {
+          this.positionHistory = hist || []
+        })
+      }
       this.skippedAdSegmentKeys = {}
       this.currentPodcastSettings = null
       this.seekLoading = false
@@ -1130,6 +1222,9 @@ export default {
     },
     async init() {
       await this.loadPlayerSettings()
+      if (this.$localStore?.getSmartRewindEnabled) {
+        this.smartRewindEnabled = await this.$localStore.getSmartRewindEnabled()
+      }
 
       AbsAudioPlayer.addListener('onPlaybackSession', this.onPlaybackSession)
       AbsAudioPlayer.addListener('onPlaybackClosed', this.onPlaybackClosed)
