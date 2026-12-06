@@ -21,6 +21,7 @@ module.exports = {
         track: 'rgb(var(--color-track) / <alpha-value>)',
         'track-buffered': 'rgb(var(--color-track-buffered) / <alpha-value>)',
         accent: 'rgb(var(--color-accent, 26 214 145) / <alpha-value>)',
+        'on-accent': 'rgb(var(--color-on-accent, 0 0 0) / <alpha-value>)',
         error: '#FF5252',
         info: '#2196F3',
         success: '#4CAF50',

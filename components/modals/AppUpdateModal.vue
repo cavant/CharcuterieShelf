@@ -25,7 +25,8 @@
         <button
           v-if="!isDownloading"
           type="button"
-          class="p-1 rounded-lg text-fg-muted hover:text-fg hover:bg-secondary transition-colors"
+          class="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg text-fg-muted hover:text-fg hover:bg-secondary transition-colors"
+          aria-label="Close update modal"
           @click="show = false"
         >
           <span class="material-symbols text-xl">close</span>
@@ -145,7 +146,7 @@
           </button>
           <button
             type="button"
-            class="px-5 py-2 rounded-lg bg-accent text-black text-xs font-bold hover:brightness-105 active:scale-95 transition-all flex items-center gap-1.5 shadow-md"
+            class="min-h-[44px] px-5 py-2 rounded-lg bg-accent text-on-accent text-xs font-bold hover:brightness-105 active:scale-95 transition-all flex items-center gap-1.5 shadow-md"
             :disabled="isDownloading || !hasApk"
             @click="startDownloadAndInstall"
           >

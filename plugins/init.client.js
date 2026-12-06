@@ -3,6 +3,7 @@ import vClickOutside from 'v-click-outside'
 import { App } from '@capacitor/app'
 import { Dialog } from '@capacitor/dialog'
 import { AbsFileSystem, AbsThemePlugin } from '@/plugins/capacitor'
+import { pickOnAccentColor } from '@/utils/themeContrast'
 import { StatusBar, Style } from '@capacitor/status-bar'
 import { Clipboard } from '@capacitor/clipboard'
 import { Capacitor } from '@capacitor/core'
@@ -286,7 +287,10 @@ export default ({ store, app }, inject) => {
       try {
         const colors = await AbsThemePlugin.getDynamicColors()
         if (colors?.isAvailable) {
-          if (colors.accent) document.documentElement.style.setProperty('--dynamic-accent', colors.accent)
+          if (colors.accent) {
+            document.documentElement.style.setProperty('--dynamic-accent', colors.accent)
+            document.documentElement.style.setProperty('--color-on-accent', pickOnAccentColor(colors.accent))
+          }
           if (colors.accentLight) document.documentElement.style.setProperty('--dynamic-accent-light', colors.accentLight)
           if (colors.bg) document.documentElement.style.setProperty('--dynamic-bg', colors.bg)
           if (colors.primary) document.documentElement.style.setProperty('--dynamic-primary', colors.primary)
@@ -304,8 +308,12 @@ export default ({ store, app }, inject) => {
       const customAccent = await app.$localStore?.getCustomAccent()
       if (customAccent) {
         document.documentElement.style.setProperty('--color-accent', customAccent)
+        document.documentElement.style.setProperty('--color-on-accent', pickOnAccentColor(customAccent))
       } else {
         document.documentElement.style.removeProperty('--color-accent')
+        if (theme !== 'material-you' && theme !== 'material-you-amoled') {
+          document.documentElement.style.removeProperty('--color-on-accent')
+        }
       }
     } catch (e) {
       console.warn('[Theme] Could not apply custom accent', e)
@@ -316,8 +324,10 @@ export default ({ store, app }, inject) => {
   const applyCustomAccent = (accent) => {
     if (accent) {
       document.documentElement.style.setProperty('--color-accent', accent)
+      document.documentElement.style.setProperty('--color-on-accent', pickOnAccentColor(accent))
     } else {
       document.documentElement.style.removeProperty('--color-accent')
+      document.documentElement.style.removeProperty('--color-on-accent')
     }
   }
   inject('applyCustomAccent', applyCustomAccent)

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test, describe } from 'node:test';
 import fs from 'node:fs';
 import path from 'node:path';
+import { parseRgbTriplet, relativeLuminance, contrastRatio, pickOnAccentColor } from '../../utils/themeContrast.js';
 
 describe('14-Theme Palette & Material You Monet Engine', () => {
   const tailwindPath = path.resolve('assets/tailwind.css');
@@ -88,6 +89,54 @@ describe('14-Theme Palette & Material You Monet Engine', () => {
         settingsVue.toLowerCase().includes(accent),
         `Settings page should include accent tone '${accent}'`
       );
+    }
+  });
+
+  test('pickOnAccentColor chooses WCAG AA foreground for light and dark accents', () => {
+    assert.strictEqual(pickOnAccentColor('26 214 145'), '0 0 0');
+    assert.strictEqual(pickOnAccentColor('250 189 47'), '0 0 0');
+    assert.strictEqual(pickOnAccentColor('30 64 175'), '255 255 255');
+    assert.strictEqual(pickOnAccentColor('#1ad691'), '0 0 0');
+    assert.strictEqual(pickOnAccentColor('#1e3a8a'), '255 255 255');
+  });
+
+  test('All 14 themes meet WCAG AA contrast (>=4.5:1 fg/bg, >=4.5:1 muted/bg, >=4.5:1 on-accent/accent)', () => {
+    const blockRegex = /(:root|html\[data-theme='([^']+)'\])\s*\{([\s\S]*?)\}/g;
+    const blocks = {};
+    let m;
+    while ((m = blockRegex.exec(tailwindCss)) !== null) {
+      const name = m[2] || 'dark';
+      blocks[name] = m[3];
+    }
+
+    const extractTriplet = (body, varName) => {
+      const re = new RegExp(`${varName}\\s*:\\s*([^;]+);`);
+      const match = body.match(re);
+      if (!match) return null;
+      const val = match[1].trim();
+      const varFallback = val.match(/var\([^,]+,\s*([^)]+)\)/);
+      return parseRgbTriplet(varFallback ? varFallback[1].trim() : val);
+    };
+
+    for (const theme of EXPECTED_THEMES) {
+      const body = blocks[theme];
+      assert.ok(body, `Missing CSS block for theme '${theme}'`);
+      const bg = extractTriplet(body, '--color-bg');
+      const fg = extractTriplet(body, '--color-fg');
+      const fgMuted = extractTriplet(body, '--color-fg-muted');
+      const accent = extractTriplet(body, '--color-accent');
+      const onAccent = extractTriplet(body, '--color-on-accent');
+
+      assert.ok(bg && fg && fgMuted && accent && onAccent, `Theme '${theme}' must define --color-bg, --color-fg, --color-fg-muted, --color-accent, and --color-on-accent`);
+
+      const fgBgRatio = contrastRatio(fg, bg);
+      const mutedBgRatio = contrastRatio(fgMuted, bg);
+      const onAccentRatio = contrastRatio(onAccent, accent);
+
+      assert.ok(fgBgRatio >= 4.5, `Theme '${theme}' fg/bg contrast ${fgBgRatio.toFixed(2)} < 4.5`);
+      assert.ok(mutedBgRatio >= 4.5, `Theme '${theme}' fg-muted/bg contrast ${mutedBgRatio.toFixed(2)} < 4.5`);
+      assert.ok(onAccentRatio >= 4.5, `Theme '${theme}' on-accent/accent contrast ${onAccentRatio.toFixed(2)} < 4.5`);
+      assert.ok(relativeLuminance(bg) >= 0 && relativeLuminance(bg) <= 1);
     }
   });
 });

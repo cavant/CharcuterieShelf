@@ -257,7 +257,7 @@
             <p class="text-xs text-fg-muted">Installed: <span class="font-mono text-fg font-semibold">v{{ currentAppVersion }}</span></p>
           </div>
         </div>
-        <span v-if="updateAvailable" class="px-2 py-0.5 rounded-full text-2xs font-extrabold bg-accent text-black animate-pulse">
+        <span v-if="updateAvailable" class="px-2 py-0.5 rounded-full text-2xs font-extrabold bg-accent text-on-accent animate-pulse">
           UPDATE AVAILABLE
         </span>
         <span v-else-if="!isCheckingUpdates" class="px-2 py-0.5 rounded-full text-2xs font-semibold bg-secondary text-fg-muted">
@@ -270,7 +270,7 @@
           <p class="text-xs font-bold text-accent">New Version: {{ latestRelease.tagName }}</p>
           <p class="text-2xs text-fg-muted truncate max-w-[200px]">{{ latestRelease.name }}</p>
         </div>
-        <button class="px-3 py-1.5 rounded-lg bg-accent text-black font-bold text-xs hover:brightness-105 active:scale-95 transition-transform whitespace-nowrap" @click="openAppUpdateModal">
+        <button class="min-h-[44px] px-3.5 py-2 rounded-lg bg-accent text-on-accent font-bold text-xs hover:brightness-105 active:scale-95 transition-transform whitespace-nowrap" @click="openAppUpdateModal">
           View & Install
         </button>
       </div>
