@@ -53,12 +53,12 @@ CharcuterieShelf is a hybrid mobile client powered by **Nuxt.js (Vue 2)** embedd
 - **2.3 Pocket Casts-Inspired Podcatcher**: Per-user podcast siloing, device-only downloads, downloaded-first sort, auto-delete played episodes, silence trim, intro/outro skip, custom speeds, and sleep timer.
 - **2.4 3-Column Reorderable Favorites Grid**: Drag-and-drop podcast favorites (`pages/bookshelf/favorites.vue`) with unplayed badges and per-user persistence.
 - **2.5 Resilient Download Manager**: `/downloading` queue with exponential backoff (`DownloadItemManager.kt`), batch retry/clear, safe CDN auth isolation, and 100 MB headroom buffer.
-- **2.6 In-App GitHub Releases Updater**: Automated release detection (`plugins/appUpdater.js`) and 1-tap APK download/install via `FileProvider` (`AbsAppUpdater.kt`).
+- **2.6 In-App GitHub Releases & Shizuku Updater**: Automated release detection (`plugins/appUpdater.js`), SHA-256 verification, 1-tap APK install via `FileProvider`, and optional Work Profile-safe Shizuku `pm install -r -S` streaming (`AbsAppUpdater.kt`).
 - **2.7 Android Auto (Inherited Upstream + Hardened)**: `MediaBrowserServiceCompat` in-car playback with `setSessionActivity(null)` isolation, Home root node, and crash-safe FileProvider/null guards.
 - **2.8 Material 3 Playback Widget**: Home screen `MediaPlayerWidget.kt` with 16dp rounded card, Glide cover art, and media controls.
 - **2.9 Small Notification Icons & Branding**: Monochrome vector `R.drawable.icon_monochrome` + gourmet CharcuterieShelf iconography.
 - **2.10 In-App Metadata, Chapters, Match & Cover Parity**: Full `EditItemModal.vue` editing parity with the web client.
-- **2.11 3-Way Segment Switcher**: `Home | Audiobooks | Podcasts` (`MediaSectionSwitcher.vue`) persisted in `$localStore`.
+- **2.11 3-Way Segment Switcher**: `Home | Audiobooks | Podcasts` (`components/home/MediaSectionSwitcher.vue`) persisted in `$localStore`, with generation-guarded, section-filtered shelf loading (`utils/homeShelves.js`) to prevent cross-section flashes.
 - **2.12 Pocket Casts OPML Import**: Dual-mode file/paste OPML subscription importer (`OpmlImportModal.vue`).
 - **2.13 New Episode Automation & WorkManager Poller**: Foreground + native Android `WorkManager` (`PodcastSyncWorker.kt`, `AbsPodcastSync.kt`) background scanner with seed-first protection, `/api/podcasts/feed` fallback, device-only downloads, and push notifications.
 - **2.14 Persistent Up Next Queue, Voice Boost & Smart Storage**: Per-user persisted `PlaybackQueueModal.vue` with guarded auto-advance, native `LoudnessEnhancer` Voice Boost (`0..900` mB), and `AbsFileSystem.kt` storage usage/pruning caps.
@@ -106,7 +106,7 @@ CharcuterieShelf includes an end-to-end automated testing and code review harnes
 
 ### 4.1 Running the Harness
 ```powershell
-# Run entire test harness (all 21 verification suites)
+# Run entire test harness (all 23 verification suites)
 npm run test:qa
 # or
 node scripts/run-qa-harness.js --all

@@ -174,7 +174,6 @@ export default {
 
         this.$store.commit('libraries/setCurrentSection', 'book')
         await this.$localStore.setDefaultHomeSection('book')
-        this.$eventBus.$emit('section-changed', 'book')
 
         const targetLib = this.bookLibraries.find(l => l.id === this.currentLibraryId) || this.bookLibraries[0]
         if (targetLib) {
@@ -184,6 +183,7 @@ export default {
           }
           this.$localStore.setLastLibraryId(targetLib.id)
         }
+        this.$eventBus.$emit('section-changed', 'book')
         if (this.$route.name !== 'bookshelf') {
           this.$router.push('/bookshelf')
         }
@@ -197,7 +197,6 @@ export default {
 
         this.$store.commit('libraries/setCurrentSection', 'podcast')
         await this.$localStore.setDefaultHomeSection('podcast')
-        this.$eventBus.$emit('section-changed', 'podcast')
 
         const targetLib = this.podcastLibraries.find(l => l.id === this.currentLibraryId) || this.podcastLibraries[0]
         if (targetLib) {
@@ -206,10 +205,12 @@ export default {
             this.$eventBus.$emit('library-changed', targetLib.id)
           }
           this.$localStore.setLastLibraryId(targetLib.id)
+          this.$eventBus.$emit('section-changed', 'podcast')
           if (this.$route.name !== 'bookshelf') {
             this.$router.push('/bookshelf')
           }
         } else {
+          this.$eventBus.$emit('section-changed', 'podcast')
           // No podcast library found on server: prompt to create one
           this.suggestDefaultPodcastPath()
           this.showCreatePodcastModal = true

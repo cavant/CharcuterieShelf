@@ -76,8 +76,44 @@
           </div>
         </div>
 
-        <!-- Unknown Sources Permission Warning (if needed) -->
-        <div v-if="!canInstall && !isDownloading" class="bg-amber-500/10 border border-amber-500/30 rounded-xl p-3.5 text-xs">
+        <!-- Shizuku Installer Option (Work Profile-safe) -->
+        <div v-if="!isDownloading && (shizukuStatus.installed || useShizuku)" class="bg-primary/40 rounded-xl p-3.5 border border-border/50 text-xs space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <p class="font-bold text-fg flex items-center gap-1.5">
+                <span class="material-symbols text-sm text-accent">admin_panel_settings</span>
+                <span>Install via Shizuku</span>
+              </p>
+              <p class="text-2xs text-fg-muted mt-0.5">
+                Bypasses Android Work Profile sideload restrictions without removing your profile.
+              </p>
+            </div>
+            <button
+              type="button"
+              class="min-h-[36px] px-3 py-1.5 rounded-lg text-2xs font-bold transition-colors"
+              :class="useShizuku ? 'bg-accent text-on-accent' : 'bg-secondary text-fg-muted hover:text-fg'"
+              @click="toggleShizuku"
+            >
+              {{ useShizuku ? 'Enabled' : 'Off' }}
+            </button>
+          </div>
+          <div v-if="useShizuku" class="flex items-center justify-between pt-2 border-t border-border/30 text-2xs">
+            <span v-if="shizukuStatus.available" class="text-success font-semibold">Shizuku active &amp; authorized</span>
+            <span v-else-if="shizukuStatus.running" class="text-amber-400 font-semibold">Shizuku running — permission needed</span>
+            <span v-else class="text-amber-400 font-semibold">Shizuku service is not running</span>
+            <button
+              v-if="shizukuStatus.running && !shizukuStatus.permissionGranted"
+              type="button"
+              class="px-2.5 py-1 rounded-md bg-amber-500 text-black font-bold hover:brightness-105"
+              @click="grantShizukuPermission"
+            >
+              Grant Permission
+            </button>
+          </div>
+        </div>
+
+        <!-- Unknown Sources Permission Warning (only needed for standard installer) -->
+        <div v-if="!useShizuku && !canInstall && !isDownloading" class="bg-amber-500/10 border border-amber-500/30 rounded-xl p-3.5 text-xs">
           <div class="flex items-center space-x-2 text-amber-400 font-bold mb-1">
             <span class="material-symbols text-sm">security</span>
             <span>Install Permission Required</span>
@@ -110,7 +146,7 @@
             />
           </div>
           <p class="text-2xs text-fg-muted text-center">
-            The Android package installer will prompt automatically once the download finishes.
+            {{ useShizuku ? 'Installing silently via Shizuku once download and SHA-256 verification finish.' : 'The Android package installer will prompt automatically once the download finishes.' }}
           </p>
         </div>
 
@@ -152,7 +188,7 @@
           >
             <span v-if="!isDownloading" class="material-symbols text-sm">download</span>
             <span v-else class="material-symbols animate-spin text-sm">progress_activity</span>
-            <span>{{ isDownloading ? 'Downloading...' : 'Download & Install' }}</span>
+            <span>{{ isDownloading ? 'Downloading...' : (useShizuku ? 'Install via Shizuku' : 'Download & Install') }}</span>
           </button>
         </div>
       </div>
@@ -205,6 +241,12 @@ export default {
     },
     downloadProgress() {
       return this.$appUpdater?.downloadProgress || 0
+    },
+    useShizuku() {
+      return this.$appUpdater?.useShizuku || false
+    },
+    shizukuStatus() {
+      return this.$appUpdater?.shizukuStatus || { installed: false, running: false, permissionGranted: false, available: false }
     }
   },
   watch: {
@@ -212,10 +254,36 @@ export default {
       if (val) {
         this.errorMessage = null
         this.checkInstallPermission()
+        this.refreshShizukuStatus()
       }
     }
   },
   methods: {
+    async refreshShizukuStatus() {
+      try {
+        if (this.$appUpdater?.getShizukuStatus) {
+          await this.$appUpdater.getShizukuStatus()
+        }
+      } catch (e) {
+        console.warn('[AppUpdateModal] Failed to query Shizuku status', e)
+      }
+    },
+    async toggleShizuku() {
+      if (!this.$appUpdater?.setUseShizuku) return
+      const next = !this.useShizuku
+      await this.$appUpdater.setUseShizuku(next)
+      if (next) {
+        await this.refreshShizukuStatus()
+      }
+    },
+    async grantShizukuPermission() {
+      this.errorMessage = null
+      try {
+        await this.$appUpdater?.requestShizukuPermission()
+      } catch (err) {
+        this.errorMessage = err?.message || 'Unable to request Shizuku permission'
+      }
+    },
     async checkInstallPermission() {
       try {
         if (this.$appUpdater?.canRequestPackageInstalls) {
@@ -237,13 +305,30 @@ export default {
       this.errorMessage = null
 
       try {
+        if (this.useShizuku) {
+          const status = await this.$appUpdater.getShizukuStatus()
+          if (!status?.running) {
+            this.errorMessage = 'Shizuku is not running. Open the Shizuku app and start the service, or turn off Shizuku to use the standard installer.'
+            return
+          }
+          if (!status?.permissionGranted) {
+            const grantedStatus = await this.$appUpdater.requestShizukuPermission()
+            if (!grantedStatus?.permissionGranted) {
+              this.errorMessage = 'Shizuku permission was not granted.'
+              return
+            }
+          }
+          await this.$appUpdater.downloadAndInstall(null, { useShizuku: true })
+          return
+        }
+
         await this.checkInstallPermission()
         if (!this.canInstall) {
           await this.openPermissionSettings()
           return
         }
 
-        await this.$appUpdater.downloadAndInstall()
+        await this.$appUpdater.downloadAndInstall(null, { useShizuku: false })
       } catch (err) {
         console.error('[AppUpdateModal] downloadAndInstall failed:', err)
         this.errorMessage = err?.message || 'Failed to download and install update. Please try again or download directly from GitHub.'

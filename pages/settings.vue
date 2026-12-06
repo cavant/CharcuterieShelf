@@ -280,7 +280,7 @@
       </p>
 
       <!-- Release Channel Toggle (Stable / Beta) -->
-      <div class="flex items-center justify-between bg-bg/50 border border-border/40 rounded-xl p-2 mb-4">
+      <div class="flex items-center justify-between bg-bg/50 border border-border/40 rounded-xl p-2 mb-3">
         <span class="text-xs font-semibold text-fg pl-2">Update Channel</span>
         <div class="inline-flex rounded-lg bg-secondary/70 p-0.5">
           <button
@@ -298,6 +298,34 @@
             @click="selectUpdateChannel('beta')"
           >
             Beta
+          </button>
+        </div>
+      </div>
+
+      <!-- Shizuku In-App Installer Toggle (Work Profile-safe) -->
+      <div class="flex items-center justify-between bg-bg/50 border border-border/40 rounded-xl p-2.5 mb-4 gap-3">
+        <div class="pl-1">
+          <p class="text-xs font-semibold text-fg">Install Updates via Shizuku</p>
+          <p class="text-2xs text-fg-muted">
+            {{ shizukuStatusLabel }}
+          </p>
+        </div>
+        <div class="flex items-center gap-2">
+          <button
+            v-if="useShizukuUpdater && shizukuStatus.running && !shizukuStatus.permissionGranted"
+            type="button"
+            class="min-h-[36px] px-2.5 py-1.5 rounded-lg bg-amber-500 text-black text-2xs font-bold"
+            @click="grantShizukuAccess"
+          >
+            Authorize
+          </button>
+          <button
+            type="button"
+            class="min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors"
+            :class="useShizukuUpdater ? 'bg-accent text-on-accent shadow-sm' : 'bg-secondary/70 text-fg-muted hover:text-fg'"
+            @click="toggleShizukuUpdater"
+          >
+            {{ useShizukuUpdater ? 'On' : 'Off' }}
           </button>
         </div>
       </div>
@@ -686,6 +714,19 @@ export default {
     updateChannel() {
       return this.$appUpdater?.channel || 'stable'
     },
+    useShizukuUpdater() {
+      return this.$appUpdater?.useShizuku || false
+    },
+    shizukuStatus() {
+      return this.$appUpdater?.shizukuStatus || { installed: false, running: false, permissionGranted: false, available: false }
+    },
+    shizukuStatusLabel() {
+      if (!this.useShizukuUpdater) return 'Use Shizuku to install updates when Work Profile blocks sideloading'
+      if (this.shizukuStatus.available) return 'Shizuku running and authorized'
+      if (this.shizukuStatus.running) return 'Shizuku running — tap Authorize to grant access'
+      if (this.shizukuStatus.installed) return 'Shizuku installed — start Shizuku service before updating'
+      return 'Shizuku not detected on this device'
+    },
     downloadedStoragePretty() {
       return this.$bytesPretty ? this.$bytesPretty(this.downloadedStorageBytes || 0) : `${Math.round((this.downloadedStorageBytes || 0) / (1024 * 1024))} MB`
     },
@@ -854,6 +895,37 @@ export default {
       if (!this.$appUpdater?.setChannel) return
       await this.$appUpdater.setChannel(channel)
       this.$toast.info(`Update channel set to ${channel === 'beta' ? 'Beta' : 'Stable'}`)
+    },
+    async toggleShizukuUpdater() {
+      await this.$hapticsImpact()
+      if (!this.$appUpdater?.setUseShizuku) return
+      const next = !this.useShizukuUpdater
+      await this.$appUpdater.setUseShizuku(next)
+      if (next && this.$appUpdater.getShizukuStatus) {
+        const status = await this.$appUpdater.getShizukuStatus()
+        if (status?.running && !status?.permissionGranted) {
+          this.$toast.info('Shizuku enabled — tap Authorize to grant install permission')
+        } else if (status?.available) {
+          this.$toast.success('Shizuku in-app updates enabled')
+        } else {
+          this.$toast.info('Shizuku enabled (start the Shizuku service before installing)')
+        }
+      } else {
+        this.$toast.info('Standard Android installer restored')
+      }
+    },
+    async grantShizukuAccess() {
+      await this.$hapticsImpact()
+      try {
+        const status = await this.$appUpdater?.requestShizukuPermission()
+        if (status?.permissionGranted) {
+          this.$toast.success('Shizuku permission granted')
+        } else {
+          this.$toast.warning('Shizuku permission was not granted')
+        }
+      } catch (err) {
+        this.$toast.error(err?.message || 'Failed to request Shizuku permission')
+      }
     },
     async checkManualUpdate() {
       await this.$hapticsImpact()

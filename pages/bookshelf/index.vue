@@ -11,7 +11,7 @@
 
     <div class="w-full" :class="{ 'py-6': altViewEnabled }">
       <template v-for="(shelf, index) in shelves">
-        <bookshelf-shelf :key="shelf.id" :label="getShelfLabel(shelf)" :entities="shelf.entities" :type="shelf.type" :style="{ zIndex: shelves.length - index }" />
+        <bookshelf-shelf :key="shelf._renderKey || `${shelf.id}_${shelf.type}_${index}`" :label="getShelfLabel(shelf)" :entities="shelf.entities" :type="shelf.type" :style="{ zIndex: shelves.length - index }" />
       </template>
     </div>
 
@@ -38,6 +38,14 @@
 </template>
 
 <script>
+import {
+  filterLocalShelvesForSection,
+  shouldSkipServerFetch,
+  extractShelvesFromResponse,
+  mergeHomeServerShelves,
+  isStaleFetch
+} from '@/utils/homeShelves'
+
 export default {
   props: {},
   data() {
@@ -48,7 +56,8 @@ export default {
       lastServerFetchLibraryId: null,
       lastLocalFetch: 0,
       localLibraryItems: [],
-      isLoading: false
+      isLoading: false,
+      fetchGeneration: 0
     }
   },
   watch: {
@@ -212,22 +221,32 @@ export default {
 
       return categories
     },
-    async fetchCategories() {
-      console.log(`[categories] fetchCategories networkConnected=${this.networkConnected}, lastServerFetch=${this.lastServerFetch}, lastLocalFetch=${this.lastLocalFetch}, section=${this.currentSection}`)
+    async fetchCategories(options = {}) {
+      const force = !!(options && typeof options === 'object' && options.force)
+      const targetSection = this.currentSection
+      const hasLibraries = Array.isArray(this.libraries) && this.libraries.length > 0
+      console.log(`[categories] fetchCategories networkConnected=${this.networkConnected}, lastServerFetch=${this.lastServerFetch}, lastLocalFetch=${this.lastLocalFetch}, section=${targetSection}, hasLibraries=${hasLibraries}, force=${force}`)
 
       const isConnectedToServerWithInternet = this.user && this.networkConnected
       if (isConnectedToServerWithInternet) {
-        const fetchKey = `${this.currentLibraryId}_${this.currentSection}`
-        if (this.lastServerFetch && Date.now() - this.lastServerFetch < 3000 && this.lastServerFetchLibraryId == fetchKey) {
+        const fetchKey = `${this.currentLibraryId}_${targetSection}`
+        if (shouldSkipServerFetch({
+          lastServerFetch: this.lastServerFetch,
+          lastServerFetchKey: this.lastServerFetchLibraryId,
+          fetchKey,
+          hasLibraries,
+          force
+        })) {
           console.log(`[categories] fetchCategories server fetch was ${Date.now() - this.lastServerFetch}ms ago so not doing it.`)
           return
-        } else {
+        }
+        if (hasLibraries) {
           this.lastServerFetchLibraryId = fetchKey
           this.lastServerFetch = Date.now()
           this.lastLocalFetch = 0
         }
       } else {
-        if (this.lastLocalFetch && Date.now() - this.lastLocalFetch < 5000) {
+        if (!force && this.lastLocalFetch && Date.now() - this.lastLocalFetch < 5000) {
           return
         } else {
           this.lastServerFetchLibraryId = null
@@ -236,14 +255,18 @@ export default {
         }
       }
 
+      const requestGen = ++this.fetchGeneration
       this.isLoading = true
 
-      // Set local library items first
+      // Set local library items first, filtered strictly to the active section to prevent cross-section flashes
       this.localLibraryItems = await this.$db.getLocalLibraryItems()
-      const localCategories = this.getLocalMediaItemCategories()
-      this.shelves = localCategories
+      if (isStaleFetch(requestGen, this.fetchGeneration)) return
 
-      if (isConnectedToServerWithInternet) {
+      const localCategories = this.getLocalMediaItemCategories()
+      const sectionLocalCategories = filterLocalShelvesForSection(localCategories, targetSection, { includeLocalOnly: true })
+      this.shelves = sectionLocalCategories
+
+      if (isConnectedToServerWithInternet && hasLibraries) {
         let rawCategories = []
         let subs = null
         const serverAddress = this.$store.getters['user/getServerAddress']
@@ -254,51 +277,48 @@ export default {
           }
           if (!subs) subs = []
         }
+        if (isStaleFetch(requestGen, this.fetchGeneration) || this.currentSection !== targetSection) return
 
-        if (this.currentSection === 'home') {
+        if (targetSection === 'home') {
           // Combined Home: fetch personalized data for both books and podcasts
           const bookLib = this.libraries.find(l => l.mediaType === 'book')
           const podcastLib = this.libraries.find(l => l.mediaType === 'podcast')
 
           const requests = []
           if (bookLib) {
-            requests.push(this.$nativeHttp.get(`/api/libraries/${bookLib.id}/personalized?minified=1`, { connectTimeout: 10000 }).catch(e => []))
+            requests.push(this.$nativeHttp.get(`/api/libraries/${bookLib.id}/personalized?minified=1`, { connectTimeout: 10000 }).catch(() => []))
           }
           if (podcastLib) {
-            requests.push(this.$nativeHttp.get(`/api/libraries/${podcastLib.id}/personalized?minified=1&include=rssfeed,numEpisodesIncomplete`, { connectTimeout: 10000 }).catch(e => []))
+            requests.push(this.$nativeHttp.get(`/api/libraries/${podcastLib.id}/personalized?minified=1&include=rssfeed,numEpisodesIncomplete`, { connectTimeout: 10000 }).catch(() => []))
           }
 
           const results = await Promise.all(requests)
-          const allShelves = results.flatMap((res) => {
-            if (Array.isArray(res)) return res
-            if (Array.isArray(res?.data)) return res.data
-            if (Array.isArray(res?.shelves)) return res.shelves
-            return []
-          })
-
-          // Keep continue-listening at the top across both mediums
-          const continueListeningShelves = allShelves.filter(s => s && (s.id === 'continue-listening' || s.id === 'continue-reading' || s.label?.toLowerCase()?.includes('continue')))
-          const otherShelves = allShelves.filter(s => s && !continueListeningShelves.includes(s))
-          rawCategories = [...continueListeningShelves, ...otherShelves]
-        } else if (this.currentSection === 'podcast') {
+          rawCategories = mergeHomeServerShelves(results)
+        } else if (targetSection === 'podcast') {
           const podcastLib = (this.currentLibraryMediaType === 'podcast' ? this.currentLibrary : null) || this.libraries.find(l => l.mediaType === 'podcast')
           if (podcastLib) {
-            const res = await this.$nativeHttp.get(`/api/libraries/${podcastLib.id}/personalized?minified=1&include=rssfeed,numEpisodesIncomplete`, { connectTimeout: 10000 }).catch(e => [])
-            rawCategories = Array.isArray(res) ? res : (Array.isArray(res?.data) ? res.data : (Array.isArray(res?.shelves) ? res.shelves : []))
+            const res = await this.$nativeHttp.get(`/api/libraries/${podcastLib.id}/personalized?minified=1&include=rssfeed,numEpisodesIncomplete`, { connectTimeout: 10000 }).catch(() => [])
+            rawCategories = extractShelvesFromResponse(res)
           }
         } else {
           const bookLib = (this.currentLibraryMediaType === 'book' ? this.currentLibrary : null) || this.libraries.find(l => l.mediaType === 'book')
           if (bookLib) {
-            const res = await this.$nativeHttp.get(`/api/libraries/${bookLib.id}/personalized?minified=1`, { connectTimeout: 10000 }).catch(e => [])
-            rawCategories = Array.isArray(res) ? res : (Array.isArray(res?.data) ? res.data : (Array.isArray(res?.shelves) ? res.shelves : []))
+            const res = await this.$nativeHttp.get(`/api/libraries/${bookLib.id}/personalized?minified=1`, { connectTimeout: 10000 }).catch(() => [])
+            rawCategories = extractShelvesFromResponse(res)
           }
         }
 
+        if (isStaleFetch(requestGen, this.fetchGeneration) || this.currentSection !== targetSection) return
+
         if (rawCategories.length) {
-          this.shelves = rawCategories.map((cat) => {
-            if (cat.type == 'book' || cat.type == 'podcast' || cat.type == 'episode') {
+          this.shelves = rawCategories.map((cat, idx) => {
+            const shelf = {
+              ...cat,
+              _renderKey: cat._renderKey || `${cat.id || 'shelf'}_${cat.type || 'media'}_${idx}`
+            }
+            if (shelf.type == 'book' || shelf.type == 'podcast' || shelf.type == 'episode') {
               // Map localLibraryItem to entities
-              cat.entities = (cat.entities || []).map((entity) => {
+              shelf.entities = (shelf.entities || []).map((entity) => {
                 const localLibraryItem = this.localLibraryItems.find((lli) => {
                   return lli.libraryItemId == entity.id
                 })
@@ -309,29 +329,28 @@ export default {
               })
 
               // Filter by user subscriptions if podcast
-              if ((cat.type === 'podcast' || cat.type === 'episode') && Array.isArray(subs)) {
-                cat.entities = cat.entities.filter((entity) => {
-                  const podcastId = (cat.type === 'episode' ? entity.libraryItemId : entity.id) || entity.libraryItemId || entity.id
+              if ((shelf.type === 'podcast' || shelf.type === 'episode') && Array.isArray(subs)) {
+                shelf.entities = shelf.entities.filter((entity) => {
+                  const podcastId = (shelf.type === 'episode' ? entity.libraryItemId : entity.id) || entity.libraryItemId || entity.id
                   return subs.includes(podcastId)
                 })
               }
             }
-            return cat
+            return shelf
           }).filter((cat) => cat.entities && cat.entities.length)
 
-          // Append local shelves
-          if (this.currentSection === 'home') {
-            const localShelves = localCategories.filter((cat) => !cat.localOnly)
-            this.shelves.push(...localShelves)
-          } else {
-            const targetType = this.currentSection === 'podcast' ? 'podcast' : 'book'
-            const localShelves = localCategories.filter((cat) => cat.type === targetType && !cat.localOnly)
-            this.shelves.push(...localShelves)
-          }
+          // Append local shelves scoped to the active section
+          const localShelves = filterLocalShelvesForSection(localCategories, targetSection, { includeLocalOnly: false })
+          this.shelves.push(...localShelves)
         }
       }
 
-      this.isLoading = false
+      if (!isStaleFetch(requestGen, this.fetchGeneration)) {
+        this.isLoading = false
+      }
+    },
+    sectionChanged() {
+      this.fetchCategories({ force: true })
     },
     libraryChanged() {
       if (this.currentLibraryId) {
@@ -380,13 +399,13 @@ export default {
     },
     initListeners() {
       this.$eventBus.$on('library-changed', this.libraryChanged)
-      this.$eventBus.$on('section-changed', this.fetchCategories)
-      this.$eventBus.$on('podcast-subscription-changed', this.fetchCategories)
+      this.$eventBus.$on('section-changed', this.sectionChanged)
+      this.$eventBus.$on('podcast-subscription-changed', this.sectionChanged)
     },
     removeListeners() {
       this.$eventBus.$off('library-changed', this.libraryChanged)
-      this.$eventBus.$off('section-changed', this.fetchCategories)
-      this.$eventBus.$off('podcast-subscription-changed', this.fetchCategories)
+      this.$eventBus.$off('section-changed', this.sectionChanged)
+      this.$eventBus.$off('podcast-subscription-changed', this.sectionChanged)
     }
   },
   async mounted() {
@@ -395,6 +414,10 @@ export default {
     }
 
     this.initListeners()
+    const savedSection = await this.$localStore.getDefaultHomeSection()
+    if (savedSection && savedSection !== this.currentSection) {
+      this.$store.commit('libraries/setCurrentSection', savedSection)
+    }
     await this.$store.dispatch('globals/loadLocalMediaProgress')
     console.log(`[categories] mounted so fetching categories`)
     this.fetchCategories()

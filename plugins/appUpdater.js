@@ -15,6 +15,13 @@ export default (context, inject) => {
   const state = Vue.observable({
     currentVersion: $config?.version || app?.$config?.version || pkg.version || '0.14.19-beta',
     channel: 'stable',
+    useShizuku: false,
+    shizukuStatus: {
+      installed: false,
+      running: false,
+      permissionGranted: false,
+      available: false
+    },
     isChecking: false,
     updateAvailable: false,
     latestRelease: null,
@@ -30,6 +37,9 @@ export default (context, inject) => {
       const store = getLocalStore()
       if (store?.getUpdateChannel) {
         state.channel = await store.getUpdateChannel()
+      }
+      if (store?.getUseShizukuUpdater) {
+        state.useShizuku = await store.getUseShizukuUpdater()
       }
     } catch (err) {
       console.warn('[AppUpdater] Failed to read update channel preference', err)
@@ -110,6 +120,12 @@ export default (context, inject) => {
     get channel() {
       return state.channel
     },
+    get useShizuku() {
+      return state.useShizuku
+    },
+    get shizukuStatus() {
+      return state.shizukuStatus
+    },
     get updateAvailable() {
       return state.updateAvailable
     },
@@ -137,6 +153,54 @@ export default (context, inject) => {
         await store.setUpdateChannel(normalized)
       }
       return normalized
+    },
+
+    async setUseShizuku(enabled) {
+      const normalized = Boolean(enabled)
+      state.useShizuku = normalized
+      const store = getLocalStore()
+      if (store?.setUseShizukuUpdater) {
+        await store.setUseShizukuUpdater(normalized)
+      }
+      return normalized
+    },
+
+    async getShizukuStatus() {
+      try {
+        if (!Capacitor.isNativePlatform() || !AbsAppUpdater?.getShizukuStatus) {
+          return state.shizukuStatus
+        }
+        const status = await AbsAppUpdater.getShizukuStatus()
+        state.shizukuStatus = {
+          installed: Boolean(status?.installed),
+          running: Boolean(status?.running),
+          permissionGranted: Boolean(status?.permissionGranted),
+          available: Boolean(status?.available)
+        }
+        return state.shizukuStatus
+      } catch (e) {
+        console.warn('[AppUpdater] getShizukuStatus failed', e)
+        return state.shizukuStatus
+      }
+    },
+
+    async requestShizukuPermission() {
+      try {
+        if (!Capacitor.isNativePlatform() || !AbsAppUpdater?.requestShizukuPermission) {
+          return state.shizukuStatus
+        }
+        const status = await AbsAppUpdater.requestShizukuPermission()
+        state.shizukuStatus = {
+          installed: Boolean(status?.installed),
+          running: Boolean(status?.running),
+          permissionGranted: Boolean(status?.permissionGranted),
+          available: Boolean(status?.available)
+        }
+        return state.shizukuStatus
+      } catch (e) {
+        console.warn('[AppUpdater] requestShizukuPermission failed', e)
+        throw e
+      }
     },
 
     async checkForUpdate(isManual = false) {
@@ -226,10 +290,12 @@ export default (context, inject) => {
       }
     },
 
-    async downloadAndInstall(onProgressCallback) {
+    async downloadAndInstall(onProgressCallback, options = {}) {
       if (!state.latestRelease?.apkUrl) {
         throw new Error('No APK download URL available')
       }
+
+      const useShizuku = typeof options?.useShizuku === 'boolean' ? options.useShizuku : state.useShizuku
 
       state.isDownloading = true
       state.downloadProgress = 0
@@ -248,11 +314,12 @@ export default (context, inject) => {
           }
         })
 
-        console.log('[AppUpdater] Starting download and install of', state.latestRelease.apkUrl)
+        console.log(`[AppUpdater] Starting download and install of ${state.latestRelease.apkUrl} (useShizuku=${useShizuku})`)
         const result = await AbsAppUpdater.downloadAndInstall({
           url: state.latestRelease.apkUrl,
           expectedSha256: state.latestRelease.sha256 || null,
-          fileName: state.latestRelease.apkName || null
+          fileName: state.latestRelease.apkName || null,
+          useShizuku
         })
 
         console.log('[AppUpdater] downloadAndInstall completed', JSON.stringify(result))

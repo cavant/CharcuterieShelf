@@ -92,6 +92,7 @@ sw.*
 /resources/
 /android/app/release/
 audiobookshelf-app-master.zip
+.local-archive/
 *.apk
 *.aab
 

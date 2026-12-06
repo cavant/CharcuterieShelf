@@ -633,6 +633,26 @@ export class LocalStorage {
     return normalized
   }
 
+  async getUseShizukuUpdater() {
+    try {
+      const obj = (await this.preferences.get({ key: 'useShizukuUpdater' })) || {}
+      return obj.value === 'true'
+    } catch (error) {
+      console.error('[LocalStorage] Failed to get Shizuku updater preference', error)
+      return false
+    }
+  }
+
+  async setUseShizukuUpdater(enabled) {
+    const normalized = Boolean(enabled)
+    try {
+      await this.preferences.set({ key: 'useShizukuUpdater', value: normalized ? 'true' : 'false' })
+    } catch (error) {
+      console.error('[LocalStorage] Failed to set Shizuku updater preference', error)
+    }
+    return normalized
+  }
+
   // ── Persistent Up Next Playback Queue ──────────────────────────────────
   _playbackQueueKey(scopeKey) {
     const cleanScope = String(scopeKey || 'default').replace(/[^a-zA-Z0-9._-]/g, '_').toLowerCase()

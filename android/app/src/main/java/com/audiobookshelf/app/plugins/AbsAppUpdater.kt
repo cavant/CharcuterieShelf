@@ -1,6 +1,7 @@
 package com.audiobookshelf.app.plugins
 
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -13,6 +14,7 @@ import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
@@ -26,11 +28,34 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import rikka.shizuku.Shizuku
+import rikka.shizuku.ShizukuRemoteProcess
 
 @CapacitorPlugin(name = "AbsAppUpdater")
 class AbsAppUpdater : Plugin() {
   private val tag = "AbsAppUpdater"
   private val updaterScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+  private val shizukuPermissionRequestCode = 9417
+  private var pendingShizukuCall: PluginCall? = null
+
+  private val shizukuPermissionListener = Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
+    if (requestCode != shizukuPermissionRequestCode) return@OnRequestPermissionResultListener
+    val call = pendingShizukuCall
+    pendingShizukuCall = null
+    if (call != null) {
+      val granted = grantResult == PackageManager.PERMISSION_GRANTED
+      call.resolve(buildShizukuStatusObject(permissionOverride = granted))
+    }
+  }
+
+  override fun load() {
+    super.load()
+    try {
+      Shizuku.addRequestPermissionResultListener(shizukuPermissionListener)
+    } catch (t: Throwable) {
+      Log.w(tag, "Unable to register Shizuku permission listener: ${t.message}")
+    }
+  }
 
   private val allowedHosts = setOf(
     "github.com",
@@ -51,7 +76,80 @@ class AbsAppUpdater : Plugin() {
 
   override fun handleOnDestroy() {
     super.handleOnDestroy()
+    pendingShizukuCall = null
+    try {
+      Shizuku.removeRequestPermissionResultListener(shizukuPermissionListener)
+    } catch (_: Throwable) {
+    }
     updaterScope.cancel()
+  }
+
+  private fun isShizukuAppInstalled(): Boolean {
+    return try {
+      context.packageManager.getPackageInfo("moe.shizuku.privileged.api", 0)
+      true
+    } catch (_: Throwable) {
+      false
+    }
+  }
+
+  private fun isShizukuRunning(): Boolean {
+    return try {
+      Shizuku.pingBinder()
+    } catch (_: Throwable) {
+      false
+    }
+  }
+
+  private fun isShizukuPermissionGranted(): Boolean {
+    return try {
+      if (!isShizukuRunning() || Shizuku.isPreV11()) return false
+      Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
+    } catch (_: Throwable) {
+      false
+    }
+  }
+
+  private fun buildShizukuStatusObject(permissionOverride: Boolean? = null): JSObject {
+    val installed = isShizukuAppInstalled()
+    val running = isShizukuRunning()
+    val granted = permissionOverride ?: isShizukuPermissionGranted()
+    return JSObject().apply {
+      put("installed", installed)
+      put("running", running)
+      put("permissionGranted", running && granted)
+      put("available", running && granted)
+    }
+  }
+
+  @PluginMethod
+  fun getShizukuStatus(call: PluginCall) {
+    call.resolve(buildShizukuStatusObject())
+  }
+
+  @PluginMethod
+  fun requestShizukuPermission(call: PluginCall) {
+    if (!isShizukuRunning()) {
+      call.resolve(buildShizukuStatusObject(permissionOverride = false))
+      return
+    }
+    if (Shizuku.isPreV11()) {
+      call.reject("Shizuku v11 or newer is required")
+      return
+    }
+    if (isShizukuPermissionGranted()) {
+      call.resolve(buildShizukuStatusObject(permissionOverride = true))
+      return
+    }
+    try {
+      pendingShizukuCall?.reject("Superseded by a newer Shizuku permission request")
+      pendingShizukuCall = call
+      Shizuku.requestPermission(shizukuPermissionRequestCode)
+    } catch (e: Exception) {
+      pendingShizukuCall = null
+      Log.e(tag, "Failed to request Shizuku permission", e)
+      call.reject("Failed to request Shizuku permission: ${e.message}")
+    }
   }
 
   private fun validateAllowedHttpsUrl(rawUrl: String): HttpUrl? {
@@ -142,6 +240,14 @@ class AbsAppUpdater : Plugin() {
       return call.reject("APK file does not exist at $filePath")
     }
 
+    val useShizuku = call.getBoolean("useShizuku", false) ?: false
+    if (useShizuku) {
+      updaterScope.launch {
+        installApkViaShizuku(apkFile, call, null, false)
+      }
+      return
+    }
+
     launchInstaller(apkFile, call, null, false)
   }
 
@@ -161,6 +267,7 @@ class AbsAppUpdater : Plugin() {
     }
 
     val safeFileName = sanitizeApkFileName(call.getString("fileName"))
+    val useShizuku = call.getBoolean("useShizuku", false) ?: false
 
     updaterScope.launch {
       val downloadDir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.filesDir
@@ -229,8 +336,12 @@ class AbsAppUpdater : Plugin() {
             put("totalBytes", apkFile.length())
           })
 
-          activity.runOnUiThread {
-            launchInstaller(apkFile, call, actualSha256, expectedSha256 != null)
+          if (useShizuku) {
+            installApkViaShizuku(apkFile, call, actualSha256, expectedSha256 != null)
+          } else {
+            activity.runOnUiThread {
+              launchInstaller(apkFile, call, actualSha256, expectedSha256 != null)
+            }
           }
         }
       } catch (e: Exception) {
@@ -239,6 +350,79 @@ class AbsAppUpdater : Plugin() {
         }
         Log.e(tag, "Error downloading update", e)
         call.reject("Download failed: ${e.message}")
+      }
+    }
+  }
+
+  private fun startShizukuProcess(cmd: Array<String>): ShizukuRemoteProcess {
+    val method = Shizuku::class.java.getDeclaredMethod(
+      "newProcess",
+      Array<String>::class.java,
+      Array<String>::class.java,
+      String::class.java
+    )
+    method.isAccessible = true
+    return method.invoke(null, cmd, null, null) as ShizukuRemoteProcess
+  }
+
+  private fun installApkViaShizuku(apkFile: File, call: PluginCall, sha256: String?, sha256Verified: Boolean) {
+    if (!isShizukuRunning()) {
+      call.reject("Shizuku service is not running. Start Shizuku and try again, or switch to the standard installer.")
+      return
+    }
+    if (!isShizukuPermissionGranted()) {
+      call.reject("Shizuku permission is not granted for CharcuterieShelf. Grant Shizuku access and try again.")
+      return
+    }
+
+    var process: ShizukuRemoteProcess? = null
+    try {
+      val apkSize = apkFile.length()
+      if (apkSize <= 0L) {
+        call.reject("Downloaded APK is empty")
+        return
+      }
+
+      // Stream APK bytes over stdin (`pm install -r -S <bytes>`) so Android 11+ scoped storage
+      // and Work Profile restrictions never block the shell UID from reading app-private files.
+      process = startShizukuProcess(arrayOf("pm", "install", "-r", "-S", apkSize.toString()))
+      FileInputStream(apkFile).use { input ->
+        process.outputStream.use { output ->
+          val buf = ByteArray(16384)
+          var read: Int
+          while (input.read(buf).also { read = it } != -1) {
+            output.write(buf, 0, read)
+          }
+          output.flush()
+        }
+      }
+
+      val stdout = process.inputStream.bufferedReader().use { it.readText() }.trim()
+      val stderr = process.errorStream.bufferedReader().use { it.readText() }.trim()
+      val exitCode = process.waitFor()
+
+      if (exitCode == 0 && stdout.contains("Success", ignoreCase = true)) {
+        Log.i(tag, "Shizuku APK install succeeded: $stdout")
+        val res = JSObject().apply {
+          put("success", true)
+          put("installer", "shizuku")
+          put("filePath", apkFile.absolutePath)
+          if (sha256 != null) put("sha256", sha256)
+          put("sha256Verified", sha256Verified)
+        }
+        call.resolve(res)
+      } else {
+        val detail = listOf(stdout, stderr).filter { it.isNotBlank() }.joinToString(" | ")
+        Log.e(tag, "Shizuku APK install failed (exit=$exitCode): $detail")
+        call.reject("Shizuku install failed (exit $exitCode): ${detail.ifBlank { "Unknown pm error" }}")
+      }
+    } catch (e: Exception) {
+      Log.e(tag, "Error installing APK via Shizuku", e)
+      call.reject("Shizuku install failed: ${e.message}")
+    } finally {
+      try {
+        process?.destroy()
+      } catch (_: Throwable) {
       }
     }
   }

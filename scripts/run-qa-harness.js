@@ -70,7 +70,9 @@ if (runUnit) {
     { name: 'Upstream Version Bump CLI & Templates', file: 'tests/unit/version-bump.test.mjs', category: 'Frontend Unit' },
     { name: 'Persistent Up Next Playback Queue', file: 'tests/unit/playback-queue.test.mjs', category: 'Frontend Unit' },
     { name: 'Native Voice Boost & Smart Storage', file: 'tests/unit/voice-boost-storage.test.mjs', category: 'Frontend Unit' },
-    { name: 'Podcast Episode Ad Removal & Lossless Slicer', file: 'tests/unit/podcast-ad-removal.test.mjs', category: 'Frontend Unit' }
+    { name: 'Podcast Episode Ad Removal & Lossless Slicer', file: 'tests/unit/podcast-ad-removal.test.mjs', category: 'Frontend Unit' },
+    { name: 'Home Shelves & Section Flash Prevention', file: 'tests/unit/home-shelves.test.js', category: 'Frontend Unit' },
+    { name: 'Shizuku In-App Updater Contract & Wiring', file: 'tests/unit/shizuku-updater.test.js', category: 'Frontend Unit' }
   );
 }
 

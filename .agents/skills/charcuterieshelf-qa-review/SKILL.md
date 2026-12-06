@@ -5,7 +5,7 @@ description: Full-stack end-to-end testing, code review, and release readiness v
 
 # CharcuterieShelf QA & Code Review Harness
 
-This skill provides comprehensive instructions and tooling to perform full-stack quality assurance, code review, and pre-release readiness checks for **CharcuterieShelf** (`c:\audiobookshelf_app`).
+This skill provides comprehensive instructions and tooling to perform full-stack quality assurance, code review, and pre-release readiness checks for **CharcuterieShelf** (`F:\audiobookshelf_app`).
 
 ## Overview
 
@@ -44,7 +44,7 @@ This QA harness validates all system layers before builds or releases are publis
 
 ## Quick Start & Verification Commands
 
-Run the harness directly using npm or node from the project root (`c:\audiobookshelf_app`):
+Run the harness directly using npm or node from the project root (`F:\audiobookshelf_app`):
 
 ```powershell
 # 1. Run the entire full-stack QA suite (all 10 verification suites)
