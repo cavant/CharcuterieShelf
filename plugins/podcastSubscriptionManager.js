@@ -171,7 +171,7 @@ class PodcastSubscriptionManager {
         }
       }
 
-      // 3. Auto-add to Up Next playback queue
+      // 3. Auto-add to Up Next playback queue OR route to Castro-style Episode Inbox
       if (autoQueue) {
         this.store.commit('globals/addToQueue', {
           item: podcastData,
@@ -179,6 +179,27 @@ class PodcastSubscriptionManager {
           position: queuePosition
         })
         console.log(`[PodcastSubscriptionManager] Auto-added episode ${ep.id} to queue (${queuePosition})`)
+      } else if (this.localStore?.getPodcastInbox && this.localStore?.setPodcastInbox) {
+        try {
+          const { addEpisodesToInbox } = require('@/utils/podcastInbox')
+          const userId = this.store.state.user?.user?.id || 'local'
+          const addr = this.store.getters['user/getServerAddress'] || 'offline'
+          const scopeKey = `${userId}_${addr}`
+          const currentInbox = await this.localStore.getPodcastInbox(scopeKey)
+          const nextInbox = addEpisodesToInbox(currentInbox, [
+            {
+              libraryItemId: podcastId,
+              episodeId: ep.id,
+              title: ep.title || 'Untitled Episode',
+              podcastTitle: podcastData.media?.metadata?.title || 'Podcast',
+              duration: ep.duration || ep.audioFile?.duration || 0,
+              publishedAt: ep.publishedAt || Date.now()
+            }
+          ])
+          await this.localStore.setPodcastInbox(scopeKey, nextInbox)
+        } catch (inboxErr) {
+          console.warn('[PodcastSubscriptionManager] Failed to add episode to inbox:', inboxErr)
+        }
       }
     }
 

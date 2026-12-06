@@ -171,6 +171,7 @@ import {
   recordPositionEvent,
   popUndoSeek
 } from '@/utils/playbackHistory'
+import { normalizeBookSpeed } from '@/utils/audioEffects'
 
 export default {
   props: {
@@ -561,11 +562,19 @@ export default {
     showSleepTimerModal() {
       this.$emit('showSleepTimer')
     },
-    async setPlaybackSpeed(speed) {
+    async setPlaybackSpeed(speed, options = {}) {
       console.log(`[AudioPlayer] Set Playback Rate: ${speed}`)
       this.currentPlaybackRate = speed
       this.updateTimestamp()
       AbsAudioPlayer.setPlaybackSpeed({ value: speed })
+      const persistBookSpeed = options?.persistBookSpeed !== false
+      if (persistBookSpeed && !this.isPodcast) {
+        const bookId = this.playbackSession?.libraryItemId || this.libraryItem?.id
+        const normalized = normalizeBookSpeed(speed)
+        if (bookId && normalized && this.$localStore?.setBookPlaybackSpeed) {
+          this.$localStore.setBookPlaybackSpeed(bookId, normalized)
+        }
+      }
     },
     restart() {
       this.seek(0)
@@ -1099,10 +1108,34 @@ export default {
       } else {
         this.currentAdSegments = []
         this.skippedAdSegmentKeys = {}
-        if (hadPodcastCustomSpeed) {
+        const bookId = playbackSession?.libraryItemId || this.libraryItem?.id
+        if (bookId && this.$localStore?.getBookPlaybackSpeed) {
+          this.$localStore.getBookPlaybackSpeed(bookId).then((savedSpeed) => {
+            if (savedSpeed && this.playbackSession?.id === playbackSession?.id) {
+              this.setPlaybackSpeed(savedSpeed, { persistBookSpeed: false })
+            } else if (hadPodcastCustomSpeed) {
+              this.restoreGlobalPlaybackSpeed()
+            }
+          })
+        } else if (hadPodcastCustomSpeed) {
           this.restoreGlobalPlaybackSpeed()
         }
         AbsAudioPlayer?.setVoiceBoost?.({ enabled: false, gainMb: 0 }).catch(() => {})
+      }
+      this.applySavedEqualizer()
+    },
+    async applySavedEqualizer() {
+      try {
+        const eq = await this.$localStore?.getEqualizerSettings?.()
+        if (eq?.enabled) {
+          await AbsAudioPlayer?.setEqualizer?.({
+            enabled: true,
+            preset: eq.preset || 'flat',
+            bands: Array.isArray(eq.bands) ? eq.bands : [0, 0, 0, 0, 0]
+          })
+        }
+      } catch (err) {
+        console.warn('[AudioPlayer] Failed applying saved equalizer', err)
       }
     },
     tryApplyPendingIntroSkip() {
@@ -1225,6 +1258,7 @@ export default {
       if (this.$localStore?.getSmartRewindEnabled) {
         this.smartRewindEnabled = await this.$localStore.getSmartRewindEnabled()
       }
+      this.applySavedEqualizer()
 
       AbsAudioPlayer.addListener('onPlaybackSession', this.onPlaybackSession)
       AbsAudioPlayer.addListener('onPlaybackClosed', this.onPlaybackClosed)
