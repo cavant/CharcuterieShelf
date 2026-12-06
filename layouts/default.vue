@@ -11,6 +11,7 @@
     <modals-rssfeeds-rss-feed-modal />
     <modals-podcast-opml-import-modal />
     <modals-app-update-modal />
+    <modals-playback-queue-modal />
     <app-side-drawer :key="currentLang" />
     <readers-reader />
   </div>

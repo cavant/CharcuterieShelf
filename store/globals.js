@@ -1,4 +1,5 @@
 import { pickLatestProgress } from '../utils/progressMerge.js'
+import { enqueueQueueEntry, removeQueueEntry, reorderQueueEntries, shiftQueueEntry } from '../utils/playbackQueue.js'
 
 export const state = () => ({
   isModalOpen: false,
@@ -217,19 +218,21 @@ export const mutations = {
     state.rssFeedEntity = entity
     state.showRSSFeedOpenCloseModal = true
   },
+  setPlaybackQueue(state, items) {
+    state.playbackQueue = Array.isArray(items) ? items : []
+  },
   addToQueue(state, { item, episode, position = 'last' }) {
-    if (!state.playbackQueue) state.playbackQueue = []
-    const queueEntry = { item, episode, addedAt: Date.now() }
-    if (position === 'next') {
-      state.playbackQueue.unshift(queueEntry)
-    } else {
-      state.playbackQueue.push(queueEntry)
-    }
+    state.playbackQueue = enqueueQueueEntry(state.playbackQueue, { item, episode }, position)
   },
   removeFromQueue(state, index) {
-    if (state.playbackQueue && index >= 0 && index < state.playbackQueue.length) {
-      state.playbackQueue.splice(index, 1)
-    }
+    state.playbackQueue = removeQueueEntry(state.playbackQueue, index)
+  },
+  reorderQueue(state, { fromIndex, toIndex }) {
+    state.playbackQueue = reorderQueueEntries(state.playbackQueue, fromIndex, toIndex)
+  },
+  shiftQueue(state) {
+    const { queue } = shiftQueueEntry(state.playbackQueue)
+    state.playbackQueue = queue
   },
   clearQueue(state) {
     state.playbackQueue = []

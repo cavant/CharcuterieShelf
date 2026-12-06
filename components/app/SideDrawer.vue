@@ -126,6 +126,9 @@ export default {
     currentAppVersion() {
       return this.$appUpdater?.currentVersion || this.$config?.version || ''
     },
+    queueCount() {
+      return (this.$store.getters['globals/getPlaybackQueue'] || []).length
+    },
     navItems() {
       var items = [
         {
@@ -171,6 +174,12 @@ export default {
         })
       }
       items.push({
+        icon: 'queue_music',
+        text: this.queueCount > 0 ? `Up Next (${this.queueCount})` : 'Up Next Queue',
+        action: 'openQueue'
+      })
+
+      items.push({
         icon: 'settings',
         text: this.$strings.HeaderSettings,
         to: '/settings'
@@ -206,7 +215,10 @@ export default {
   methods: {
     async clickAction(action) {
       await this.$hapticsImpact()
-      if (action === 'logout') {
+      if (action === 'openQueue') {
+        this.show = false
+        this.$eventBus.$emit('open-playback-queue-modal')
+      } else if (action === 'logout') {
         await this.logout()
         this.$router.push('/connect')
       } else if (action === 'openWebClient') {

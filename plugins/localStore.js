@@ -632,6 +632,34 @@ export class LocalStorage {
     }
     return normalized
   }
+
+  // ── Persistent Up Next Playback Queue ──────────────────────────────────
+  _playbackQueueKey(scopeKey) {
+    const cleanScope = String(scopeKey || 'default').replace(/[^a-zA-Z0-9._-]/g, '_').toLowerCase()
+    return `playbackQueue_${cleanScope}`
+  }
+
+  async getPlaybackQueue(scopeKey = 'default') {
+    try {
+      const obj = (await this.preferences.get({ key: this._playbackQueueKey(scopeKey) })) || {}
+      const parsed = obj.value ? JSON.parse(obj.value) : []
+      return Array.isArray(parsed) ? parsed : []
+    } catch (error) {
+      console.error('[LocalStorage] Failed to get playback queue', error)
+      return []
+    }
+  }
+
+  async setPlaybackQueue(scopeKey = 'default', items = []) {
+    try {
+      await this.preferences.set({
+        key: this._playbackQueueKey(scopeKey),
+        value: JSON.stringify(Array.isArray(items) ? items : [])
+      })
+    } catch (error) {
+      console.error('[LocalStorage] Failed to set playback queue', error)
+    }
+  }
 }
 
 export default ({ app, store }, inject) => {

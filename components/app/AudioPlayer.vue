@@ -78,6 +78,21 @@
           </div>
 
           <span class="material-symbols text-3xl text-fg cursor-pointer" :class="chapters.length ? 'text-opacity-75' : 'text-opacity-10'" @click="clickChaptersBtn">format_list_bulleted</span>
+          <button
+            type="button"
+            class="relative min-w-[44px] min-h-[44px] flex items-center justify-center text-fg-muted hover:text-accent cursor-pointer"
+            title="Up Next Queue"
+            aria-label="Open Up Next Queue"
+            @click.stop="$eventBus.$emit('open-playback-queue-modal')"
+          >
+            <span class="material-symbols text-3xl">queue_music</span>
+            <span
+              v-if="playbackQueueCount > 0"
+              class="absolute top-0.5 right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-accent text-on-accent text-[10px] font-bold flex items-center justify-center"
+            >
+              {{ playbackQueueCount }}
+            </span>
+          </button>
         </div>
       </div>
       <div v-else class="w-full h-full absolute top-0 left-0 pointer-events-none" style="background: var(--gradient-minimized-audio-player)" />
@@ -321,6 +336,9 @@ export default {
     },
     libraryItem() {
       return this.playbackSession?.libraryItem || null
+    },
+    playbackQueueCount() {
+      return (this.$store.getters['globals/getPlaybackQueue'] || []).length
     },
     podcastSettingsLibraryItem() {
       return this.libraryItem || (this.playbackSession?.libraryItemId ? { id: this.playbackSession.libraryItemId, media: { metadata: this.mediaMetadata } } : null)
@@ -920,8 +938,9 @@ export default {
         }
       }
 
-      if (data.playerState === 'ENDED') {
+      if (data.playerState === 'ENDED' && !this.isEnded) {
         console.log('[AudioPlayer] Playback ended')
+        this.$eventBus.$emit('playback-ended-naturally', this.playbackSession)
       }
       this.isEnded = data.playerState === 'ENDED'
 

@@ -505,6 +505,42 @@ export default {
         }
       }
     }
+    async playNextFromQueue() {
+      const queue = this.$store.getters['globals/getPlaybackQueue'] || []
+      if (!queue.length) return false
+      const nextEntry = queue[0]
+      this.$store.commit('globals/shiftQueue')
+      const cfg = this.$store.state.user?.serverConnectionConfig
+      const userId = this.$store.state.user?.user?.id || 'guest'
+      const scopeKey = `${cfg?.id || cfg?.address || 'local'}_${userId}`
+      await this.$localStore?.setPlaybackQueue?.(scopeKey, this.$store.getters['globals/getPlaybackQueue'] || [])
+      if (!nextEntry?.item?.id) return false
+      const payload = {
+        libraryItemId: nextEntry.item.id,
+        episodeId: nextEntry.episode?.id || null,
+        serverLibraryItemId: nextEntry.item.libraryItemId || nextEntry.item.id,
+        serverEpisodeId: nextEntry.episode?.serverEpisodeId || nextEntry.episode?.id || null
+      }
+      if (nextEntry.episode?.isRssOnly && nextEntry.episode?.enclosure?.url) {
+        payload.directStreamUrl = nextEntry.episode.enclosure.url
+        payload.episodeTitle = nextEntry.episode.title
+        payload.podcastTitle = nextEntry.item?.media?.metadata?.title || ''
+      }
+      await this.playLibraryItem(payload)
+      return true
+    },
+    async hydratePlaybackQueue() {
+      const cfg = this.$store.state.user?.serverConnectionConfig
+      const userId = this.$store.state.user?.user?.id || 'guest'
+      const scopeKey = `${cfg?.id || cfg?.address || 'local'}_${userId}`
+      const saved = await this.$localStore?.getPlaybackQueue?.(scopeKey)
+      if (Array.isArray(saved) && saved.length) {
+        this.$store.commit('globals/setPlaybackQueue', saved)
+      }
+    },
+    async onNaturalPlaybackEnd() {
+      await this.playNextFromQueue()
+    }
   },
   async mounted() {
     this.onLocalMediaProgressUpdateListener = await AbsAudioPlayer.addListener('onLocalMediaProgressUpdate', this.onLocalMediaProgressUpdate)
@@ -525,6 +561,8 @@ export default {
     this.$eventBus.$on('playback-time-update', this.playbackTimeUpdate)
     this.$eventBus.$on('device-focus-update', this.deviceFocused)
     this.$eventBus.$on('socket-reconnected', this.socketReconnected)
+    this.$eventBus.$on('playback-ended-naturally', this.onNaturalPlaybackEnd)
+    this.hydratePlaybackQueue()
   },
   beforeDestroy() {
     this.onLocalMediaProgressUpdateListener?.remove()
@@ -542,6 +580,7 @@ export default {
     this.$eventBus.$off('playback-time-update', this.playbackTimeUpdate)
     this.$eventBus.$off('device-focus-update', this.deviceFocused)
     this.$eventBus.$off('socket-reconnected', this.socketReconnected)
+    this.$eventBus.$off('playback-ended-naturally', this.onNaturalPlaybackEnd)
   }
 }
 </script>

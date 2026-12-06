@@ -36,8 +36,19 @@
         <!-- Read Status Button -->
         <ui-read-icon-btn :disabled="isProcessingReadUpdate" :is-read="userIsFinished" borderless class="mx-1" @click="toggleFinished" />
 
+        <!-- Add to Up Next Queue Button -->
+        <button
+          type="button"
+          class="min-w-[44px] min-h-[44px] flex items-center justify-center text-fg-muted hover:text-accent transition-colors"
+          title="Add to Up Next Queue"
+          aria-label="Add to Up Next Queue"
+          @click.stop="enqueueEpisode('last')"
+        >
+          <span class="material-symbols text-2xl leading-none">add_to_queue</span>
+        </button>
+
         <!-- Add to Playlist Button (if not local and episode has server ID) -->
-        <button v-if="!isLocal && !isRssOnly" class="mx-1.5" @click.stop="addToPlaylist">
+        <button v-if="!isLocal && !isRssOnly" class="min-w-[44px] min-h-[44px] flex items-center justify-center" @click.stop="addToPlaylist">
           <span class="material-symbols text-2xl leading-none">playlist_add</span>
         </button>
 
@@ -503,6 +514,22 @@ export default {
       } finally {
         this.isProcessingReadUpdate = false
       }
+    },
+    async enqueueEpisode(position = 'last') {
+      await this.$hapticsImpact()
+      const item = this.libraryItem || { id: this.libraryItemId, media: { metadata: { title: this.podcastTitle } } }
+      const episode = {
+        ...this.episode,
+        id: this.effectiveEpisodeId,
+        isRssOnly: Boolean(this.isRssOnly),
+        enclosure: this.enclosureUrl ? { url: this.enclosureUrl } : this.episode?.enclosure
+      }
+      this.$store.commit('globals/addToQueue', { item, episode, position })
+      const cfg = this.$store.state.user?.serverConnectionConfig
+      const userId = this.$store.state.user?.user?.id || 'guest'
+      const scopeKey = `${cfg?.id || cfg?.address || 'local'}_${userId}`
+      await this.$localStore?.setPlaybackQueue?.(scopeKey, this.$store.getters['globals/getPlaybackQueue'] || [])
+      this.$toast.success(position === 'next' ? 'Playing next' : 'Added to Up Next queue')
     }
   }
 }
