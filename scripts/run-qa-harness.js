@@ -62,7 +62,15 @@ if (runUnit) {
     { name: 'Download Queue & Recovery Logic', file: 'tests/unit/download-queue.test.mjs', category: 'Frontend Unit' },
     { name: 'Podcast Auto-Delete & Manual Cleanup', file: 'tests/unit/podcast-auto-delete.test.mjs', category: 'Frontend Unit' },
     { name: 'Combined Home & Podcast Automation Settings', file: 'tests/unit/home-section-podcast-automation.test.mjs', category: 'Frontend Unit' },
-    { name: 'WebView HTML Sanitizer (XSS)', file: 'tests/unit/sanitize-html.test.mjs', category: 'Frontend Unit' }
+    { name: 'WebView HTML Sanitizer (XSS)', file: 'tests/unit/sanitize-html.test.mjs', category: 'Frontend Unit' },
+    { name: 'Native Android Podcast Progress Sync', file: 'tests/unit/podcast-progress-sync.test.mjs', category: 'Frontend Unit' },
+    { name: 'Hybrid RSS Bookmark Snapshot Sync', file: 'tests/unit/rss-progress-sync.test.mjs', category: 'Frontend Unit' },
+    { name: 'Timestamp-Based Progress Merge Engine', file: 'tests/unit/progress-merge.test.mjs', category: 'Frontend Unit' },
+    { name: 'Podcast Custom Speed, Intro & Outro Skip', file: 'tests/unit/podcast-playback-settings.test.mjs', category: 'Frontend Unit' },
+    { name: 'Upstream Version Bump CLI & Templates', file: 'tests/unit/version-bump.test.mjs', category: 'Frontend Unit' },
+    { name: 'Persistent Up Next Playback Queue', file: 'tests/unit/playback-queue.test.mjs', category: 'Frontend Unit' },
+    { name: 'Native Voice Boost & Smart Storage', file: 'tests/unit/voice-boost-storage.test.mjs', category: 'Frontend Unit' },
+    { name: 'Podcast Episode Ad Removal & Lossless Slicer', file: 'tests/unit/podcast-ad-removal.test.mjs', category: 'Frontend Unit' }
   );
 }
 

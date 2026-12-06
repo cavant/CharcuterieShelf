@@ -504,7 +504,7 @@ export default {
           }
         }
       }
-    }
+    },
     async playNextFromQueue() {
       const queue = this.$store.getters['globals/getPlaybackQueue'] || []
       if (!queue.length) return false

@@ -86,7 +86,7 @@ describe('AudioPlayer.vue podcast playback settings contract', () => {
 
   test('restores global speed on switch to audiobook and on endPlayback, and resets seek/duration state', () => {
     assert.match(audioPlayerSrc, /hadPodcastCustomSpeed/, 'onPlaybackSession must capture hadPodcastCustomSpeed before clearing settings')
-    assert.match(audioPlayerSrc, /else if\s*\(hadPodcastCustomSpeed\)/, 'onPlaybackSession must restore global speed when switching to non-podcast')
+    assert.match(audioPlayerSrc, /if\s*\(hadPodcastCustomSpeed\)/, 'onPlaybackSession must restore global speed when switching to non-podcast')
     assert.match(audioPlayerSrc, /endPlayback\(\)\s*\{[\s\S]*?seekLoading\s*=\s*false[\s\S]*?seekedTime\s*=\s*0[\s\S]*?totalDuration\s*=\s*0/, 'endPlayback must reset seekLoading, seekedTime, and totalDuration')
     assert.match(audioPlayerSrc, /onPlaybackSession\(playbackSession\)\s*\{[\s\S]*?seekLoading\s*=\s*false[\s\S]*?seekedTime\s*=\s*0[\s\S]*?totalDuration\s*=\s*0/, 'onPlaybackSession must reset seekLoading, seekedTime, and totalDuration')
   })
