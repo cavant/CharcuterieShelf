@@ -183,6 +183,11 @@ export default {
         text: 'Episode Inbox',
         action: 'openInbox'
       })
+      items.push({
+        icon: 'directions_car',
+        text: 'Car Mode',
+        action: 'openCarMode'
+      })
 
       items.push({
         icon: 'settings',
@@ -226,6 +231,9 @@ export default {
       } else if (action === 'openInbox') {
         this.show = false
         this.$eventBus.$emit('open-podcast-inbox')
+      } else if (action === 'openCarMode') {
+        this.show = false
+        this.$eventBus.$emit('open-car-mode')
       } else if (action === 'logout') {
         await this.logout()
         this.$router.push('/connect')

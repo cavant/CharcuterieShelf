@@ -13,6 +13,7 @@
     <modals-app-update-modal />
     <modals-playback-queue-modal />
     <modals-podcast-inbox-modal />
+    <modals-car-mode-modal />
     <modals-ad-remover-modal />
     <app-side-drawer :key="currentLang" />
     <readers-reader />

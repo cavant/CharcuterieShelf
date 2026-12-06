@@ -78,7 +78,8 @@ if (runUnit) {
     { name: 'Castro-Style Podcast Episode Inbox Triage', file: 'tests/unit/podcast-inbox.test.js', category: 'Frontend Unit' },
     { name: '5-Band Native Equalizer & Per-Book Speed', file: 'tests/unit/equalizer-and-book-speed.test.js', category: 'Frontend Unit' },
     { name: 'Upstream Android Bug Patches (#1973, #2131, #2136) & OIDC', file: 'tests/unit/upstream-android-patches.test.js', category: 'Frontend Unit' },
-    { name: 'Auto-Update Detection & Pages Sync Reliability', file: 'tests/unit/auto-update-reliability.test.js', category: 'Frontend Unit' }
+    { name: 'Auto-Update Detection & Pages Sync Reliability', file: 'tests/unit/auto-update-reliability.test.js', category: 'Frontend Unit' },
+    { name: 'Smart Podcast Filters & Folders', file: 'tests/unit/podcast-smart-filters.test.js', category: 'Frontend Unit' }
   );
 }
 
