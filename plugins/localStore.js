@@ -830,6 +830,24 @@ export class LocalStorage {
     return normalized
   }
 
+  // ── Per-Book Character & Plot Notes ────────────────────────────────────
+  async getBookNotes(libraryItemId) {
+    if (!libraryItemId) return { characters: [], plotNotes: [] }
+    try {
+      const obj = (await this.preferences.get({ key: `bookNotes_${libraryItemId}` })) || {}
+      return obj.value ? JSON.parse(obj.value) : { characters: [], plotNotes: [] }
+    } catch (_) {
+      return { characters: [], plotNotes: [] }
+    }
+  }
+
+  async setBookNotes(libraryItemId, notes) {
+    if (!libraryItemId) return
+    try {
+      await this.preferences.set({ key: `bookNotes_${libraryItemId}`, value: JSON.stringify(notes || { characters: [], plotNotes: [] }) })
+    } catch (_) {}
+  }
+
   // ── Persistent Up Next Playback Queue ──────────────────────────────────
   _playbackQueueKey(scopeKey) {
     const cleanScope = String(scopeKey || 'default').replace(/[^a-zA-Z0-9._-]/g, '_').toLowerCase()

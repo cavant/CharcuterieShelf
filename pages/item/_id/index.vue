@@ -71,6 +71,10 @@
             <ui-btn v-if="isPodcast" :color="isFavorite ? 'warning' : 'primary'" class="flex items-center justify-center mx-1" :padding-x="2.5" :title="isFavorite ? 'Favorited' : 'Favorite'" @click="togglePodcastFavorite">
               <span class="material-symbols text-2xl" :class="isFavorite ? 'fill text-amber-400' : 'text-fg-muted'">star</span>
             </ui-btn>
+            <!-- Character & Plot Notes for Audiobooks -->
+            <ui-btn v-if="!isPodcast" color="primary" class="flex items-center justify-center mx-1" :padding-x="2" title="Characters & Plot Notes" @click="openBookNotes">
+              <span class="material-symbols text-2xl">edit_note</span>
+            </ui-btn>
             <ui-btn v-if="canEdit" color="primary" class="flex items-center justify-center mx-1" :padding-x="2" :title="$strings.HeaderEditItem" @click="editButtonPress">
               <span class="material-symbols text-2xl">edit</span>
             </ui-btn>
@@ -532,6 +536,12 @@ export default {
     },
     moreButtonPress() {
       this.showMoreMenu = true
+    },
+    openBookNotes() {
+      this.$eventBus.$emit('open-book-notes', {
+        libraryItemId: this.libraryItemId || this.libraryItem?.id,
+        title: this.title || ''
+      })
     },
     editButtonPress() {
       this.editModalTab = 'details'

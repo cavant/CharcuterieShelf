@@ -14,6 +14,7 @@
     <modals-playback-queue-modal />
     <modals-podcast-inbox-modal />
     <modals-car-mode-modal />
+    <modals-book-notes-modal />
     <modals-ad-remover-modal />
     <app-side-drawer :key="currentLang" />
     <readers-reader />
