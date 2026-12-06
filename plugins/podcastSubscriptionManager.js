@@ -1,4 +1,4 @@
-import { AbsAudioPlayer, AbsDownloader } from '@/plugins/capacitor'
+import { AbsAudioPlayer, AbsDownloader, AbsPodcastSync } from '@/plugins/capacitor'
 
 class PodcastSubscriptionManager {
   constructor(app, store) {
@@ -55,6 +55,16 @@ class PodcastSubscriptionManager {
 
       const globalAuto = await this.localStore.getGlobalPodcastAutomationSettings()
 
+      // Sync subscription list to native Android WorkManager background poller
+      if (AbsPodcastSync?.saveSyncConfig) {
+        AbsPodcastSync.saveSyncConfig({
+          serverAddress: this.serverAddress,
+          podcastIds: subs,
+          notifyNewEpisodes: globalAuto.notifyNewEpisodes !== false,
+          enabled: globalAuto.notifyNewEpisodes !== false || Boolean(globalAuto.autoDownloadNew)
+        }).catch(() => {})
+      }
+
       for (const podcastId of subs) {
         try {
           await this.checkPodcast(podcastId, globalAuto)
@@ -74,7 +84,21 @@ class PodcastSubscriptionManager {
     const podcastData = await this.nativeHttp.get(`/api/items/${podcastId}?include=rssfeed`, { connectTimeout: 12000 }).catch(() => null)
     if (!podcastData) return
 
-    const episodes = podcastData.media?.episodes || podcastData.episodes || []
+    let episodes = podcastData.media?.episodes || podcastData.episodes || []
+    const feedUrl = podcastData.media?.metadata?.feedUrl
+    if (!episodes.length && feedUrl) {
+      const feedRes = await this.nativeHttp
+        .post('/api/podcasts/feed', { rssFeed: feedUrl }, { connectTimeout: 12000 })
+        .catch(() => null)
+      const feedEpisodes = feedRes?.podcast?.episodes || []
+      if (feedEpisodes.length) {
+        episodes = feedEpisodes.map((ep, idx) => ({
+          ...ep,
+          id: ep.id || `rss_${ep.guid || ep.enclosure?.url || idx}`,
+          isRssOnly: true
+        }))
+      }
+    }
     if (!episodes.length) return
 
     const currentEpisodeIds = episodes.map(e => e.id)

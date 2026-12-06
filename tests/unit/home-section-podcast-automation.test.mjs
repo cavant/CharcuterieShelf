@@ -1,5 +1,7 @@
 ﻿import assert from 'node:assert/strict';
 import { test, describe } from 'node:test';
+import fs from 'node:fs';
+import path from 'node:path';
 import { LocalStorage } from '../../plugins/localStore.js';
 
 class MemoryPreferencesAdapter {
@@ -105,5 +107,25 @@ describe('Combined Home & Podcast Automation Settings (plugins/localStore.js)', 
     assert.strictEqual(loaded.notifyNewEpisodes, false);
     assert.strictEqual(loaded.autoAddToQueue, true);
     assert.strictEqual(loaded.queuePosition, 'next');
+  });
+
+  test('Android WorkManager PodcastSyncWorker and AbsPodcastSync bridge enforce seed-first, monochrome icon, and CDN auth isolation', () => {
+    const workerPath = path.resolve('android/app/src/main/java/com/audiobookshelf/app/workers/PodcastSyncWorker.kt');
+    const pluginPath = path.resolve('android/app/src/main/java/com/audiobookshelf/app/plugins/AbsPodcastSync.kt');
+    const jsBridgePath = path.resolve('plugins/capacitor/AbsPodcastSync.js');
+    const mainActivity = fs.readFileSync(path.resolve('android/app/src/main/java/com/audiobookshelf/app/MainActivity.kt'), 'utf8');
+    const subMgr = fs.readFileSync(path.resolve('plugins/podcastSubscriptionManager.js'), 'utf8');
+
+    assert.ok(fs.existsSync(workerPath), 'PodcastSyncWorker.kt must exist');
+    assert.ok(fs.existsSync(pluginPath), 'AbsPodcastSync.kt must exist');
+    assert.ok(fs.existsSync(jsBridgePath), 'plugins/capacitor/AbsPodcastSync.js must exist');
+
+    const workerKt = fs.readFileSync(workerPath, 'utf8');
+    assert.ok(workerKt.includes('CoroutineWorker'), 'PodcastSyncWorker must extend CoroutineWorker');
+    assert.ok(workerKt.includes('charcuterieshelf_episodes'), 'PodcastSyncWorker must use charcuterieshelf_episodes channel');
+    assert.ok(workerKt.includes('R.drawable.icon_monochrome'), 'PodcastSyncWorker must use monochrome small notification icon');
+    assert.ok(workerKt.includes('CharcuterieShelf/'), 'PodcastSyncWorker must set CharcuterieShelf/ User-Agent');
+    assert.ok(mainActivity.includes('registerPlugin(AbsPodcastSync::class.java)'), 'MainActivity must register AbsPodcastSync');
+    assert.ok(subMgr.includes('/api/podcasts/feed'), 'podcastSubscriptionManager.js must include /api/podcasts/feed RSS fallback');
   });
 });

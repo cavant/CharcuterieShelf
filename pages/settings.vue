@@ -411,6 +411,7 @@
 
 <script>
 import { Dialog } from '@capacitor/dialog'
+import { AbsPodcastSync } from '@/plugins/capacitor'
 import { Browser } from '@capacitor/browser'
 import jumpLabelMixin from '@/mixins/jumpLabel'
 
@@ -1027,12 +1028,19 @@ export default {
     async saveSettings() {
       await this.$hapticsImpact()
       const existingAuto = await this.$localStore.getGlobalPodcastAutomationSettings()
+      const notifyNew = this.settings.notifyNewEpisodes !== undefined ? !!this.settings.notifyNewEpisodes : true
+      const autoDownloadNew = !!this.settings.autoDownloadNewPodcasts
       await this.$localStore.setGlobalPodcastAutomationSettings({
-        autoDownloadNew: !!this.settings.autoDownloadNewPodcasts,
-        notifyNewEpisodes: this.settings.notifyNewEpisodes !== undefined ? !!this.settings.notifyNewEpisodes : true,
+        autoDownloadNew,
+        notifyNewEpisodes: notifyNew,
         autoAddToQueue: !!this.settings.autoAddToQueue,
         queuePosition: existingAuto?.queuePosition || 'last'
       })
+      AbsPodcastSync?.scheduleSync?.({
+        enabled: notifyNew || autoDownloadNew,
+        intervalMinutes: 60,
+        wifiOnly: false
+      }).catch(() => {})
       const updatedDeviceData = await this.$db.updateDeviceSettings({ ...this.settings })
       if (updatedDeviceData) {
         this.$store.commit('setDeviceData', updatedDeviceData)
