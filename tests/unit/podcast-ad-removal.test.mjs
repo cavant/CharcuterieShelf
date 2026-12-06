@@ -113,8 +113,16 @@ describe('Podcast Episode Ad Removal (Detection, Remapping & Native Lossless Sli
 
     assert.ok(slicerKt.includes('MediaExtractor') && slicerKt.includes('MediaMuxer'), 'AudioAdSlicer must support lossless M4A/MP4/AAC via MediaExtractor+MediaMuxer');
     assert.ok(slicerKt.includes('Xing') && slicerKt.includes('Info'), 'AudioAdSlicer MP3 slicer must strip stale Xing/Info VBR header frames');
+    assert.ok(!slicerKt.includes('readBytes()'), 'AudioAdSlicer must stream MP3 frames without loading full file via readBytes()');
+    assert.ok(slicerKt.includes('RandomAccessFile'), 'AudioAdSlicer must stream MP3 frames via RandomAccessFile');
     assert.ok(pluginKt.includes('fun stripAdSegments'), 'AbsAdRemover.kt must expose stripAdSegments');
     assert.ok(pluginKt.includes('handleOnDestroy'), 'AbsAdRemover.kt must cancel coroutine scope in handleOnDestroy');
+    assert.ok(pluginKt.includes('localEpisodeId == episode.id'), 'AbsAdRemover must check activeSession.localEpisodeId for local playback guard');
+    assert.ok(pluginKt.includes('renameTo('), 'AbsAdRemover must use atomic sibling backup+rename for direct files');
     assert.ok(mainActivity.includes('registerPlugin(AbsAdRemover::class.java)'), 'MainActivity must register AbsAdRemover');
+
+    const audioPlayer = fs.readFileSync(path.resolve('components/app/AudioPlayer.vue'), 'utf8');
+    assert.ok(audioPlayer.includes('localEpisodeId'), 'AudioPlayer ad-segment lookup must include localEpisodeId');
+    assert.ok(audioPlayer.includes('getAdRemovalSettings'), 'AudioPlayer must respect adRemovalSettings.autoSkipAds toggle');
   });
 });

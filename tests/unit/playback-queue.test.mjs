@@ -63,5 +63,10 @@ describe('Persistent Up Next Playback Queue Engine', () => {
 
     const container = fs.readFileSync(path.resolve('components/app/AudioPlayerContainer.vue'), 'utf8');
     assert.ok(container.includes('playNextFromQueue'), 'AudioPlayerContainer must wire playNextFromQueue auto-advance');
+    assert.ok(modal.includes('payload.streamUrl = entry.episode.enclosure.url'), 'PlaybackQueueModal must pass streamUrl for RSS-only episodes');
+    assert.ok(container.includes('payload.streamUrl = nextEntry.episode.enclosure.url'), 'AudioPlayerContainer.playNextFromQueue must pass streamUrl for RSS-only episodes');
+
+    const audioPlugin = fs.readFileSync(path.resolve('android/app/src/main/java/com/audiobookshelf/app/plugins/AbsAudioPlayer.kt'), 'utf8');
+    assert.ok(audioPlugin.includes('PlayerState.ENDED'), 'AbsAudioPlayer.onMetadata must forward PlayerState.ENDED even when backgrounded');
   });
 });

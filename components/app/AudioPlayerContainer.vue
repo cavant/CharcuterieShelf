@@ -270,10 +270,11 @@ export default {
       console.log('Called playLibraryItem', libraryItemId)
       const preparePayload = { libraryItemId, episodeId, playWhenReady: startWhenReady, playbackRate }
       if (startTime !== undefined && startTime !== null) preparePayload.startTime = startTime
-      if (payload.streamUrl) {
-        preparePayload.streamUrl = payload.streamUrl
-        preparePayload.title = payload.title || ''
-        preparePayload.author = payload.author || ''
+      const resolvedStreamUrl = payload.streamUrl || payload.directStreamUrl
+      if (resolvedStreamUrl) {
+        preparePayload.streamUrl = resolvedStreamUrl
+        preparePayload.title = payload.title || payload.episodeTitle || ''
+        preparePayload.author = payload.author || payload.podcastTitle || ''
         preparePayload.duration = payload.duration || 0
         preparePayload.coverUrl = payload.coverUrl || ''
       }
@@ -522,9 +523,11 @@ export default {
         serverEpisodeId: nextEntry.episode?.serverEpisodeId || nextEntry.episode?.id || null
       }
       if (nextEntry.episode?.isRssOnly && nextEntry.episode?.enclosure?.url) {
-        payload.directStreamUrl = nextEntry.episode.enclosure.url
-        payload.episodeTitle = nextEntry.episode.title
-        payload.podcastTitle = nextEntry.item?.media?.metadata?.title || ''
+        payload.streamUrl = nextEntry.episode.enclosure.url
+        payload.title = nextEntry.episode.title || ''
+        payload.author = nextEntry.item?.media?.metadata?.title || ''
+        payload.duration = nextEntry.episode.duration || 0
+        payload.coverUrl = nextEntry.item?.coverContentUrl || ''
       }
       await this.playLibraryItem(payload)
       return true

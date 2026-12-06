@@ -119,7 +119,7 @@ class PodcastSyncWorker(
           if (discovered.isNotEmpty()) {
             newEpisodeCount += discovered.size
             latestTitle = idToTitle[discovered.first()] ?: podcastTitle
-            val merged = (knownSet + currentIds).toList().takeLast(500)
+            val merged = (currentIds + knownSet).distinct().take(500)
             prefs.edit().putString(knownKey, JSONArray(merged).toString()).apply()
           }
         }

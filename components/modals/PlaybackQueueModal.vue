@@ -132,9 +132,11 @@ export default {
         serverEpisodeId: entry.episode?.serverEpisodeId || entry.episode?.id || null
       }
       if (entry.episode?.isRssOnly && entry.episode?.enclosure?.url) {
-        payload.directStreamUrl = entry.episode.enclosure.url
-        payload.episodeTitle = entry.episode.title
-        payload.podcastTitle = entry.item?.media?.metadata?.title || ''
+        payload.streamUrl = entry.episode.enclosure.url
+        payload.title = entry.episode.title || ''
+        payload.author = entry.item?.media?.metadata?.title || ''
+        payload.duration = entry.episode.duration || 0
+        payload.coverUrl = entry.item?.coverContentUrl || ''
       }
       this.$eventBus.$emit('play-item', payload)
     },

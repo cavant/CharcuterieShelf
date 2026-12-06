@@ -48,5 +48,8 @@ describe('Native Voice Boost (LoudnessEnhancer) & Smart Storage Cleanup', () => 
     assert.ok(fsPlugin.includes('fun pruneOldDownloads'), 'AbsFileSystem.kt must expose pruneOldDownloads');
     assert.ok(fsJs.includes('getDownloadedStorageUsage'), 'AbsFileSystem.js must expose getDownloadedStorageUsage');
     assert.ok(fsJs.includes('pruneOldDownloads'), 'AbsFileSystem.js must expose pruneOldDownloads');
+
+    const listener = fs.readFileSync(path.resolve('android/app/src/main/java/com/audiobookshelf/app/player/PlayerListener.kt'), 'utf8');
+    assert.ok(listener.includes('onAudioSessionIdChanged'), 'PlayerListener must rebind LoudnessEnhancer on onAudioSessionIdChanged');
   });
 });

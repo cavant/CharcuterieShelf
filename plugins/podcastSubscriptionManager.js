@@ -55,13 +55,21 @@ class PodcastSubscriptionManager {
 
       const globalAuto = await this.localStore.getGlobalPodcastAutomationSettings()
 
-      // Sync subscription list to native Android WorkManager background poller
+      // Sync subscription list & schedule native Android WorkManager background poller
+      const bgEnabled = globalAuto.notifyNewEpisodes !== false || Boolean(globalAuto.autoDownloadNew)
       if (AbsPodcastSync?.saveSyncConfig) {
         AbsPodcastSync.saveSyncConfig({
           serverAddress: this.serverAddress,
           podcastIds: subs,
           notifyNewEpisodes: globalAuto.notifyNewEpisodes !== false,
-          enabled: globalAuto.notifyNewEpisodes !== false || Boolean(globalAuto.autoDownloadNew)
+          enabled: bgEnabled
+        }).catch(() => {})
+      }
+      if (AbsPodcastSync?.scheduleSync) {
+        AbsPodcastSync.scheduleSync({
+          enabled: bgEnabled,
+          intervalMinutes: 60,
+          wifiOnly: false
         }).catch(() => {})
       }
 

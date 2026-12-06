@@ -896,6 +896,8 @@ export default {
       this.introSkippedSessionId = null
       this.outroSkippedSessionId = null
       this.pendingIntroSkipSeconds = 0
+      this.currentAdSegments = []
+      this.skippedAdSegmentKeys = {}
       this.currentPodcastSettings = null
     },
     async loadPlayerSettings() {
@@ -970,6 +972,8 @@ export default {
       this.introSkippedSessionId = null
       this.outroSkippedSessionId = null
       this.pendingIntroSkipSeconds = 0
+      this.currentAdSegments = []
+      this.skippedAdSegmentKeys = {}
       this.currentPodcastSettings = null
       this.seekLoading = false
       this.seekedTime = 0
@@ -1001,6 +1005,8 @@ export default {
       if (this.isPodcast) {
         this.applyPodcastSettings()
       } else {
+        this.currentAdSegments = []
+        this.skippedAdSegmentKeys = {}
         if (hadPodcastCustomSpeed) {
           this.restoreGlobalPlaybackSpeed()
         }
@@ -1036,10 +1042,17 @@ export default {
       this.currentPodcastSettings = settings
       this.currentAdSegments = []
       this.skippedAdSegmentKeys = {}
+      const adSettings = (await this.$localStore?.getAdRemovalSettings?.()) || { autoSkipAds: true }
       const epId = this.playbackSession?.episodeId
-      if (epId && this.$localStore?.getEpisodeAdSegments) {
+      const localEpId = this.playbackSession?.localEpisodeId
+      if (adSettings.autoSkipAds !== false && (epId || localEpId) && this.$localStore?.getEpisodeAdSegments) {
         const localLid = this.playbackSession?.localLibraryItem?.id
-        const keys = [localLid ? `${localLid}_${epId}` : null, `${lid}_${epId}`].filter(Boolean)
+        const keys = [
+          localLid && localEpId ? `${localLid}_${localEpId}` : null,
+          localLid && epId ? `${localLid}_${epId}` : null,
+          localEpId ? `${lid}_${localEpId}` : null,
+          epId ? `${lid}_${epId}` : null
+        ].filter(Boolean)
         for (const key of keys) {
           const segs = await this.$localStore.getEpisodeAdSegments(key)
           if (Array.isArray(segs) && segs.length) {
@@ -1050,6 +1063,8 @@ export default {
       }
       if (!settings) {
         this.restoreGlobalPlaybackSpeed()
+        AbsAudioPlayer?.setSkipSilence?.({ enabled: false }).catch(() => {})
+        AbsAudioPlayer?.setVoiceBoost?.({ enabled: false, gainMb: 0 }).catch(() => {})
         return
       }
 

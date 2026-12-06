@@ -4,11 +4,10 @@ import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
-import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.File
-import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 
 /**
@@ -198,92 +197,116 @@ object AudioAdSlicer {
     cutsUs: List<CutRangeUs>,
     outputFile: File
   ): SliceResult {
-    val bytes = BufferedInputStream(FileInputStream(inputFile)).use { it.readBytes() }
-    var offset = 0
-
-    // Preserve leading ID3v2 tag if present
-    var id3End = 0
-    if (bytes.size >= 10 && bytes[0] == 'I'.code.toByte() && bytes[1] == 'D'.code.toByte() && bytes[2] == '3'.code.toByte()) {
-      val syncSafeSize =
-        ((bytes[6].toInt() and 0x7F) shl 21) or
-        ((bytes[7].toInt() and 0x7F) shl 14) or
-        ((bytes[8].toInt() and 0x7F) shl 7) or
-        (bytes[9].toInt() and 0x7F)
-      val hasFooter = (bytes[5].toInt() and 0x10) != 0
-      id3End = (10 + syncSafeSize + if (hasFooter) 10 else 0).coerceAtMost(bytes.size)
-      offset = id3End
-    }
-
     var currentTimeUs = 0.0
     var keptDurationUs = 0.0
     var frameIndex = 0
 
-    BufferedOutputStream(FileOutputStream(outputFile)).use { out ->
-      if (id3End > 0) {
-        out.write(bytes, 0, id3End)
+    RandomAccessFile(inputFile, "r").use { raf ->
+      val fileLen = raf.length()
+      var offset = 0L
+      var id3End = 0L
+
+      // Preserve leading ID3v2 tag if present (streamed in 8 KB chunks)
+      if (fileLen >= 10L) {
+        val id3Header = ByteArray(10)
+        raf.seek(0L)
+        raf.readFully(id3Header)
+        if (id3Header[0] == 'I'.code.toByte() && id3Header[1] == 'D'.code.toByte() && id3Header[2] == '3'.code.toByte()) {
+          val syncSafeSize =
+            ((id3Header[6].toInt() and 0x7F) shl 21) or
+            ((id3Header[7].toInt() and 0x7F) shl 14) or
+            ((id3Header[8].toInt() and 0x7F) shl 7) or
+            (id3Header[9].toInt() and 0x7F)
+          val hasFooter = (id3Header[5].toInt() and 0x10) != 0
+          id3End = (10L + syncSafeSize.toLong() + if (hasFooter) 10L else 0L).coerceAtMost(fileLen)
+          offset = id3End
+        }
       }
 
-      while (offset + 4 <= bytes.size) {
-        val b0 = bytes[offset].toInt() and 0xFF
-        val b1 = bytes[offset + 1].toInt() and 0xFF
-        val b2 = bytes[offset + 2].toInt() and 0xFF
-
-        // Check 11-bit frame sync (0xFFE)
-        if (b0 != 0xFF || (b1 and 0xE0) != 0xE0) {
-          offset++
-          continue
+      BufferedOutputStream(FileOutputStream(outputFile)).use { out ->
+        if (id3End > 0L) {
+          raf.seek(0L)
+          val chunk = ByteArray(8192)
+          var remaining = id3End
+          while (remaining > 0L) {
+            val toRead = minOf(chunk.size.toLong(), remaining).toInt()
+            val read = raf.read(chunk, 0, toRead)
+            if (read <= 0) break
+            out.write(chunk, 0, read)
+            remaining -= read.toLong()
+          }
         }
 
-        val versionBits = (b1 shr 3) and 0x03 // 3=MPEG1, 2=MPEG2, 0=MPEG2.5
-        val layerBits = (b1 shr 1) and 0x03   // 1=Layer III
-        val bitrateIdx = (b2 shr 4) and 0x0F
-        val sampleRateIdx = (b2 shr 2) and 0x03
-        val padding = (b2 shr 1) and 0x01
+        val headerBuf = ByteArray(4)
+        while (offset + 4L <= fileLen) {
+          raf.seek(offset)
+          if (raf.read(headerBuf, 0, 4) < 4) break
 
-        if (versionBits == 1 || layerBits != 1 || bitrateIdx == 0 || bitrateIdx == 15 || sampleRateIdx == 3) {
-          offset++
-          continue
-        }
+          val b0 = headerBuf[0].toInt() and 0xFF
+          val b1 = headerBuf[1].toInt() and 0xFF
+          val b2 = headerBuf[2].toInt() and 0xFF
 
-        val isMpeg1 = versionBits == 3
-        val bitrateKbps = if (isMpeg1) BITRATE_MPEG1_L3[bitrateIdx] else BITRATE_MPEG2_L3[bitrateIdx]
-        val sampleRate = when (versionBits) {
-          3 -> SAMPLE_RATE_MPEG1[sampleRateIdx]
-          2 -> SAMPLE_RATE_MPEG2[sampleRateIdx]
-          else -> SAMPLE_RATE_MPEG25[sampleRateIdx]
-        }
-        if (bitrateKbps <= 0 || sampleRate <= 0) {
-          offset++
-          continue
-        }
+          // Check 11-bit frame sync (0xFFE)
+          if (b0 != 0xFF || (b1 and 0xE0) != 0xE0) {
+            offset++
+            continue
+          }
 
-        val samplesPerFrame = if (isMpeg1) 1152 else 576
-        val frameSize = ((samplesPerFrame / 8) * bitrateKbps * 1000) / sampleRate + padding
-        if (frameSize < 4 || offset + frameSize > bytes.size) {
-          break
-        }
+          val versionBits = (b1 shr 3) and 0x03 // 3=MPEG1, 2=MPEG2, 0=MPEG2.5
+          val layerBits = (b1 shr 1) and 0x03   // 1=Layer III
+          val bitrateIdx = (b2 shr 4) and 0x0F
+          val sampleRateIdx = (b2 shr 2) and 0x03
+          val padding = (b2 shr 1) and 0x01
 
-        val frameBytes = bytes.copyOfRange(offset, offset + frameSize)
-        val frameDurationUs = (samplesPerFrame * 1_000_000.0) / sampleRate
+          if (versionBits == 1 || layerBits != 1 || bitrateIdx == 0 || bitrateIdx == 15 || sampleRateIdx == 3) {
+            offset++
+            continue
+          }
 
-        // Drop leading Xing/Info/VBRI header frame so players recalculate duration accurately
-        if (frameIndex == 0 && containsVbrHeaderTag(frameBytes)) {
-          offset += frameSize
+          val isMpeg1 = versionBits == 3
+          val bitrateKbps = if (isMpeg1) BITRATE_MPEG1_L3[bitrateIdx] else BITRATE_MPEG2_L3[bitrateIdx]
+          val sampleRate = when (versionBits) {
+            3 -> SAMPLE_RATE_MPEG1[sampleRateIdx]
+            2 -> SAMPLE_RATE_MPEG2[sampleRateIdx]
+            else -> SAMPLE_RATE_MPEG25[sampleRateIdx]
+          }
+          if (bitrateKbps <= 0 || sampleRate <= 0) {
+            offset++
+            continue
+          }
+
+          val samplesPerFrame = if (isMpeg1) 1152 else 576
+          val frameSize = ((samplesPerFrame / 8) * bitrateKbps * 1000) / sampleRate + padding
+          if (frameSize < 4 || offset + frameSize.toLong() > fileLen) {
+            break
+          }
+
+          val frameBytes = ByteArray(frameSize)
+          System.arraycopy(headerBuf, 0, frameBytes, 0, 4)
+          if (frameSize > 4) {
+            raf.readFully(frameBytes, 4, frameSize - 4)
+          }
+          val frameDurationUs = (samplesPerFrame * 1_000_000.0) / sampleRate
+
+          // Drop leading Xing/Info/VBRI header frame so players recalculate duration accurately
+          if (frameIndex == 0 && containsVbrHeaderTag(frameBytes)) {
+            offset += frameSize.toLong()
+            frameIndex++
+            continue
+          }
+
+          val frameMidUs = (currentTimeUs + frameDurationUs / 2.0).toLong()
+          if (!isTimeInCut(frameMidUs, cutsUs)) {
+            out.write(frameBytes)
+            keptDurationUs += frameDurationUs
+          }
+
+          currentTimeUs += frameDurationUs
+          offset += frameSize.toLong()
           frameIndex++
-          continue
         }
-
-        val frameMidUs = (currentTimeUs + frameDurationUs / 2.0).toLong()
-        if (!isTimeInCut(frameMidUs, cutsUs)) {
-          out.write(frameBytes)
-          keptDurationUs += frameDurationUs
-        }
-
-        currentTimeUs += frameDurationUs
-        offset += frameSize
-        frameIndex++
+        out.flush()
       }
-      out.flush()
     }
 
     val origSec = currentTimeUs / 1_000_000.0

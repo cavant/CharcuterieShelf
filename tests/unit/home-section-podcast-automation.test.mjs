@@ -127,5 +127,7 @@ describe('Combined Home & Podcast Automation Settings (plugins/localStore.js)', 
     assert.ok(workerKt.includes('CharcuterieShelf/'), 'PodcastSyncWorker must set CharcuterieShelf/ User-Agent');
     assert.ok(mainActivity.includes('registerPlugin(AbsPodcastSync::class.java)'), 'MainActivity must register AbsPodcastSync');
     assert.ok(subMgr.includes('/api/podcasts/feed'), 'podcastSubscriptionManager.js must include /api/podcasts/feed RSS fallback');
+    assert.ok(subMgr.includes('AbsPodcastSync.scheduleSync'), 'podcastSubscriptionManager.js must schedule periodic WorkManager sync');
+    assert.ok(workerKt.includes('(currentIds + knownSet).distinct().take(500)'), 'PodcastSyncWorker must retain active currentIds first when capping history at 500');
   });
 });

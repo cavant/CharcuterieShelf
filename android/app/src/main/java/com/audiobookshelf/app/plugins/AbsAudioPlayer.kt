@@ -75,8 +75,8 @@ class AbsAudioPlayer : Plugin() {
           }
 
           override fun onMetadata(metadata: PlaybackMetadata) {
-            // Skip frequent metadata updates when app is backgrounded to prevent event queue buildup
-            if (!isInForeground) return
+            // Skip frequent metadata updates when app is backgrounded, but ALWAYS forward terminal ENDED for Up Next auto-advance
+            if (!isInForeground && metadata.playerState != PlayerState.ENDED) return
             notifyListeners("onMetadata", JSObject(jacksonMapper.writeValueAsString(metadata)))
           }
 

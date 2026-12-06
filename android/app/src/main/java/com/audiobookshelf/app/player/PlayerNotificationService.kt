@@ -1221,6 +1221,16 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
     return Pair(voiceBoostEnabled, voiceBoostGainMb)
   }
 
+  fun rebindVoiceBoostForAudioSession(audioSessionId: Int) {
+    try {
+      loudnessEnhancer?.release()
+    } catch (_: Throwable) {}
+    loudnessEnhancer = null
+    if (voiceBoostEnabled && audioSessionId > 0) {
+      setVoiceBoost(true, voiceBoostGainMb)
+    }
+  }
+
   fun closePlayback(calledOnError: Boolean? = false) {
     Log.d(tag, "closePlayback")
     val config = DeviceManager.serverConnectionConfig

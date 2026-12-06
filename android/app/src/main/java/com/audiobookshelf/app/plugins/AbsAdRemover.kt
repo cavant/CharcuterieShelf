@@ -86,11 +86,11 @@ class AbsAdRemover : Plugin() {
         val localFile = localItem.localFiles.find { it.id == track.localFileId }
           ?: return@launch call.reject("Downloaded local file metadata not found")
 
-        // Guard against modifying an actively playing file
+        // Guard against modifying an actively playing file (checks both server episodeId and localEpisodeId)
         val activeSession = DeviceManager.deviceData.lastPlaybackSession
         if (!PlayerNotificationService.isClosed &&
             activeSession != null &&
-            (activeSession.episodeId == episode.id || activeSession.episodeId == episode.serverEpisodeId) &&
+            (activeSession.localEpisodeId == episode.id || activeSession.episodeId == episode.id || activeSession.episodeId == episode.serverEpisodeId) &&
             (activeSession.localLibraryItem?.id == localItem.id || activeSession.libraryItemId == localItem.libraryItemId)
         ) {
           return@launch call.reject("Pause or close this episode before stripping ads from its downloaded file")
@@ -125,13 +125,40 @@ class AbsAdRemover : Plugin() {
           return@launch call.reject("Ad slicing produced an empty output file")
         }
 
-        // Atomically replace downloaded episode audio file
+        // Atomically replace downloaded episode audio file (backup + rename for direct files)
+        val newBytes = tempOutput.length()
         if (useDirectFile) {
-          FileInputStream(tempOutput).use { input ->
-            FileOutputStream(directFile, false).use { output ->
-              input.copyTo(output)
-              output.flush()
+          val siblingTemp = File(directFile.parentFile, "${directFile.name}.adslice.tmp")
+          val backupFile = File(directFile.parentFile, "${directFile.name}.adslice.bak")
+          try {
+            if (siblingTemp.exists()) siblingTemp.delete()
+            if (backupFile.exists()) backupFile.delete()
+            FileInputStream(tempOutput).use { input ->
+              FileOutputStream(siblingTemp, false).use { output ->
+                input.copyTo(output)
+                output.flush()
+              }
             }
+            if (siblingTemp.length() != newBytes) {
+              siblingTemp.delete()
+              return@launch call.reject("Staged audio verification failed before replacement")
+            }
+            if (!directFile.renameTo(backupFile)) {
+              siblingTemp.delete()
+              return@launch call.reject("Could not stage backup before atomic swap")
+            }
+            if (!siblingTemp.renameTo(directFile)) {
+              backupFile.renameTo(directFile)
+              siblingTemp.delete()
+              return@launch call.reject("Atomic file replacement failed; original audio restored")
+            }
+            backupFile.delete()
+          } catch (swapErr: Exception) {
+            if (!directFile.exists() && backupFile.exists()) {
+              backupFile.renameTo(directFile)
+            }
+            siblingTemp.delete()
+            throw swapErr
           }
         } else {
           val uri = Uri.parse(localFile.contentUrl)
@@ -143,7 +170,6 @@ class AbsAdRemover : Plugin() {
           } ?: return@launch call.reject("Could not open downloaded episode for writing")
         }
 
-        val newBytes = tempOutput.length()
         val bytesSaved = (originalBytes - newBytes).coerceAtLeast(0L)
         val normalizedCuts = AudioAdSlicer.normalizeCutsUs(rawCuts)
           .map { Pair(it.startUs / 1_000_000.0, it.endUs / 1_000_000.0) }
