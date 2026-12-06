@@ -36,7 +36,7 @@ test('MediaProgressSyncer.kt recovers from closed-session 404 via sendLocalProgr
     'utf8'
   )
   assert.ok(src.includes('errorMsg.contains("404")'), 'Missing 404 detection in MediaProgressSyncer')
-  assert.ok(src.includes('apiHandler.sendLocalProgressSync(playbackSession)'), 'Missing sendLocalProgressSync fallback')
+  assert.ok(src.includes('apiHandler.sendLocalProgressSync(capturedSession)'), 'Missing sendLocalProgressSync fallback')
 })
 
 test('DownloadItemManager.kt clears isMoving on terminal retry exhaustion (#2136)', () => {

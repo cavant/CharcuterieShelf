@@ -346,6 +346,7 @@ class MediaProgressSyncer(
     } else if (hasNetworkConnection && shouldSyncServer) {
       val capturedSessionId = currentSessionId
       val capturedTitle = currentDisplayTitle
+      val capturedSession = currentPlaybackSession
       AbsLogger.info("MediaProgressSyncer", "sync: Sending progress sync to server (title: \"$capturedTitle\") (currentTime: $currentTime) (session id: $capturedSessionId) (${DeviceManager.serverConnectionConfigName})")
 
       apiHandler.sendProgressSync(capturedSessionId, syncData) { syncSuccess, errorMsg ->
@@ -360,10 +361,10 @@ class MediaProgressSyncer(
               lastSyncTime = System.currentTimeMillis()
             }
           } else {
-            if (errorMsg != null && errorMsg.contains("404") && playbackSession != null) {
+            if (errorMsg != null && errorMsg.contains("404") && capturedSession != null) {
               // Upstream #2131 recovery: server closed the active session; fall back to local-session sync so progress is never dropped
               AbsLogger.info("MediaProgressSyncer", "sync: Session $capturedSessionId returned 404; falling back to sendLocalProgressSync")
-              apiHandler.sendLocalProgressSync(playbackSession) { fallbackOk, fallbackErr ->
+              apiHandler.sendLocalProgressSync(capturedSession) { fallbackOk, fallbackErr ->
                 postCallback {
                   if (fallbackOk && sessionGeneration == gen) {
                     failedSyncs = 0

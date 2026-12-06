@@ -34,18 +34,17 @@ This roadmap compares **CharcuterieShelf** against third-party **Audiobookshelf*
 
 ## 2. Prioritized Feature Roadmap
 
-### Phase A — Near-Term (Next 1–2 Releases)
-1. **Smart Rewind on Resume & Undo-Last-Skip** *(Prologue / Volume inspired)*
-   - Automatically rewind 5–30 seconds when resuming after a long pause (scaled to pause length).
-   - Keep a short seek/skip breadcrumb stack per item with a 1-tap "Undo Seek" snackbar and a Playback Position History sheet in the player.
-2. **Castro-Style Podcast Episode Inbox Triage** *(Castro inspired)*
-   - Optional Inbox view for newly detected episodes (powered by our existing `PodcastSyncWorker`) with swipe/button actions: **Play Next**, **Add to Queue**, or **Archive**.
-3. **OPML Export & Full Settings Backup/Restore** *(AntennaPod / Listen inspired)*
-   - Pair the existing Pocket Casts OPML Importer with 1-tap OPML Export and JSON backup/restore for per-show podcast settings, favorites order, and custom themes.
-4. **5-Band Equalizer, Mono Downmix & Per-Book Speed** *(Smart AudioBook Player / Absorb inspired)*
-   - Attach Android's native `Equalizer` next to our `LoudnessEnhancer` Voice Boost in `PlayerNotificationService.kt`, add a Mono Downmix toggle for single-earbud listening, and allow per-audiobook playback speed overrides.
-5. **OIDC / SSO Redirect Parity & Official Community Listing** *(Lissen inspired)*
-   - Register `charcuterieshelf://oauth` alongside `com.CharcuterieShelf` for Authelia, Authentik, Pocket ID, and Keycloak logins, and submit CharcuterieShelf to `audiobookshelf.org/docs` (Third-Party Apps).
+### Phase A — Shipped in `v0.14.21-beta`
+1. **Smart Rewind on Resume & Undo-Last-Skip** *(Shipped — `utils/playbackHistory.js`, `AudioPlayer.vue`, `settings.vue`)*
+   - Automatically rewinds 5–30 seconds based on pause duration, records seek breadcrumbs per item, and shows a 1-tap "Undo Seek" pill in the fullscreen player.
+2. **Castro-Style Podcast Episode Inbox Triage** *(Shipped — `utils/podcastInbox.js`, `PodcastInboxModal.vue`, `SideDrawer.vue`)*
+   - Episode Inbox modal with 1-tap **Play Next**, **Queue Last**, **Archive**, and **Archive All**.
+3. **OPML Export & Secret-Free Settings Backup/Restore** *(Shipped — `utils/backupAndOpml.js`, `settings.vue`)*
+   - 1-tap OPML 2.0 export of subscribed podcasts and JSON backup/restore of themes, updater, and playback settings (strictly stripping all tokens/passwords).
+4. **5-Band Native Android Equalizer & Per-Book Speed** *(Shipped — `PlayerNotificationService.kt`, `AbsAudioPlayer.kt`, `utils/audioEffects.js`)*
+   - Native Android `Equalizer` presets (`Flat`, `Voice Clarity`, `Bass Boost`, `Treble Boost`, `Late Night`) rebound on audio session changes and released cleanly on destroy, plus per-book speed storage. *(Mono Downmix remains queued for next pass.)*
+5. **OIDC / SSO Redirect Parity (`charcuterieshelf://oauth`)** *(Shipped — `AndroidManifest.xml`)*
+   - Registered `charcuterieshelf://oauth` alongside `com.CharcuterieShelf`. *(Community listing PR to `audiobookshelf.org/docs` ready to submit.)*
 
 ### Phase B — Mid-Term (3–6 Months)
 6. **Dynamic Cover-Art Player Theming & Dedicated Car Mode** *(Volume / Buchable inspired)*
@@ -82,11 +81,11 @@ Tracked from open issues on `advplyr/audiobookshelf-app` (prioritized for upcomi
 
 | Priority | Upstream Issue | Area | Summary & CharcuterieShelf Status / Patch Plan |
 | :---: | :--- | :--- | :--- |
-| **P0** | `#1973` | Android Auto | Missing cover art in Android Auto dashboard / split-screen window. **Plan:** Audit `MediaMetadataCompat.METADATA_KEY_ALBUM_ART_URI` / `FileProvider` URI permissions for `com.google.android.projection.gearhead` and pass scaled bitmap + content URI fallback. |
+| **P0** | `#1973` | Android Auto | **Patched in `v0.14.21-beta`:** `PlaybackSession.kt` now always populates `METADATA_KEY_ALBUM_ART_URI`, `METADATA_KEY_ART_URI`, and `METADATA_KEY_DISPLAY_ICON` alongside bitmaps so Android Auto dashboard/split-screen always resolves cover art. |
 | **P0** | `#2122` & `#1491` | Android Auto | Podcast library appears empty or fails to sync/load in Android Auto. **Plan:** Verify `onLoadChildren` async result detachment and podcast episode item mapping in `PlayerNotificationService.kt` / `AbsAutoMediaBrowser.kt`. |
-| **P0** | `#2131` & `#1940` | Progress Sync | Stale/duplicate session sends progress to a closed session (HTTP 404) or overwrites newer progress 12s apart. **Status:** Partially mitigated by our `sessionGeneration` guard in `MediaProgressSyncer.kt`; add explicit 404 session-reopen recovery and stop-previous-timer verification. |
+| **P0** | `#2131` & `#1940` | Progress Sync | **Patched in `v0.14.21-beta`:** `MediaProgressSyncer.kt` now detects closed-session HTTP `404` responses and immediately falls back to `sendLocalProgressSync` (paired with `sessionGeneration` guards) so progress is never dropped. |
 | **P1** | `#2087` & `#2076` | Bluetooth / MediaSession | Headphone play/pause does nothing after short pause (Now Playing disappears); Galaxy Buds Pro 4 skip touch fails. **Plan:** Ensure `MediaSessionCompat` stays active with `ACTION_PLAY` / `ACTION_SKIP_TO_NEXT` / `ACTION_FAST_FORWARD` flags when paused and foreground notification isn't prematurely torn down. |
-| **P1** | `#2136` | Downloads | Interrupted download stays stuck at 0% after retries fail until another download completes. **Plan:** Emit explicit failure/cleanup state from `DownloadItemManager.kt` when backoff retries exhaust. |
+| **P1** | `#2136` | Downloads | **Patched in `v0.14.21-beta`:** `DownloadItemManager.kt` now clears `isMoving` alongside `failed = true` and emits explicit failure cleanup state when retries exhaust. |
 | **P1** | `#2089` | Auth | Android app logs out after a few days and prompts for password again. **Plan:** Audit JWT refresh-token handling on background wakeups and avoid clearing stored credentials on transient network/5xx errors. |
 | **P2** | `#1962` | Covers | Cover stays blank / "Invalid Cover" after server cover is fixed or replaced. **Plan:** Add cache-busting query/ETag key or manual "Refresh Cover Cache" action for Glide + WebView. |
 | **P2** | `#1882` & `#1107` | E-Reader | EPUB files fail to open on Android or swipe two pages at once. **Plan:** Audit Capacitor local file URI handling and touch swipe debounce in `EpubReader.vue`. |

@@ -5,7 +5,7 @@
 ### Android client for self-hosted Audiobookshelf servers with local/remote switching, Pocket Casts-style podcast controls, Material You themes, and SHA-256 + Shizuku in-app updates.
 
 [![Buy Me a Coffee](https://img.shields.io/badge/Support-Buy_Me_a_Coffee-FFDD00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/themagicsalami)
-[![Download Release APK](https://img.shields.io/badge/Download_APK-v0.14.20--beta-success?style=for-the-badge&logo=android&logoColor=white)](https://github.com/cavant/CharcuterieShelf/releases/latest/download/CharcuterieShelf.apk)
+[![Download Release APK](https://img.shields.io/badge/Download_APK-v0.14.21--beta-success?style=for-the-badge&logo=android&logoColor=white)](https://github.com/cavant/CharcuterieShelf/releases/latest/download/CharcuterieShelf.apk)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg?style=for-the-badge)](https://www.gnu.org/licenses/gpl-3.0)
 [![Platform: Android](https://img.shields.io/badge/Platform-Android-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://github.com/cavant/CharcuterieShelf)
 [![Author: TheMagicSalami](https://img.shields.io/badge/Author-TheMagicSalami-red?style=for-the-badge)](https://github.com/cavant)
@@ -44,11 +44,13 @@ It uses the independent Android package ID `com.CharcuterieShelf` so you can ins
 - **3-tier detection**: Detects sponsor breaks offline from embedded chapter markers and show-notes timestamps, accepts manual `MM:SS - MM:SS` cut ranges, and supports optional user-configured self-hosted (e.g., Podly) or OpenAI-compatible endpoints without forwarding Audiobookshelf server tokens.
 - **Auto-skip or lossless file splicing**: Skip ad ranges non-destructively during playback, or strip them directly from downloaded **MP3** (lossless MPEG frame slicer) and **M4A/MP4/AAC** (`MediaExtractor` + `MediaMuxer`) files with automatic duration, chapter, and progress remapping.
 
-### Native Voice Boost, Smart Storage & Persistent Up Next Queue
-- **Voice Boost (`LoudnessEnhancer`)**: Per-podcast native Android loudness boost (`+6 dB`) that resets automatically when switching to audiobooks or ending playback.
+### Native Voice Boost, 5-Band Equalizer, Smart Storage, Smart Rewind & Episode Inbox
+- **Voice Boost (`LoudnessEnhancer`) & 5-Band Equalizer**: Per-podcast loudness boost (`+6 dB`) plus native Android 5-band Equalizer presets (`Flat`, `Voice Clarity`, `Bass Boost`, `Treble Boost`, `Late Night`) rebound cleanly across audio session changes.
+- **Smart Rewind on Resume & 1-Tap Undo Seek**: Automatically rewinds 5–30 seconds after pauses longer than 1 minute, tracks seek history per item, and shows a 1-tap Undo Seek pill in the fullscreen player.
+- **Castro-Style Episode Inbox & Persistent Up Next Queue**: Triage new episodes (**Play Next**, **Queue Last**, **Archive**) from the Episode Inbox modal alongside a per-account reorderable `Up Next` queue.
+- **OPML 2.0 Export & Secret-Free Settings Backup**: Export subscribed podcasts as OPML 2.0 and back up/restore themes, updater, and playback settings as portable JSON (tokens and passwords are never exported).
 - **Smart Storage caps**: Live downloaded-storage counter and 1-tap or automatic cleanup by per-show episode cap or global storage cap while protecting the active playback session.
-- **Persistent Up Next queue**: Reorderable `Up Next` queue (`SideDrawer` and fullscreen player badge), saved per account, with auto-advance on episode completion.
-- **Hybrid podcast progress sync & background poller**: Cold-start safe `local_stream_` persistence, cross-device RSS bookmark snapshots (`cs_rss_v1:`), timestamp-based progress merging, and Android `WorkManager` periodic episode polling with `/api/podcasts/feed` fallback.
+- **Hybrid podcast progress sync & background poller**: Cold-start safe `local_stream_` persistence, closed-session HTTP `404` fallback recovery, cross-device RSS bookmark snapshots (`cs_rss_v1:`), timestamp-based progress merging, and Android `WorkManager` periodic episode polling with `/api/podcasts/feed` fallback.
 
 ### Hardened In-App Updater (SHA-256 + Shizuku) & Upstream Sync CI
 - **Stable / Beta channels**: Switch between Stable and Beta releases in **Settings → App Updates**, check GitHub Pages manifests (`latest.json` / `latest-beta.json`) with GitHub Releases API fallback, and read release notes before updating.
@@ -174,7 +176,7 @@ cd android
 
 ### QA & Verification Harness
 ```powershell
-npm run test:qa              # Run all 23 automated verification suites
+npm run test:qa              # Run all 28 automated verification suites
 npm run test:full            # Full QA + Nuxt generate + Android Gradle debug compile
 npm test                     # Frontend unit & regression tests
 npm run test:i18n            # i18n syntax & ASCII sort check (42 locales)
