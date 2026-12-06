@@ -355,6 +355,7 @@ class DownloadItemManager(
       Log.e(tag, "$reason after $MAX_RETRIES retries: ${part.filename}")
       part.failed = true
       part.completed = false
+      part.isMoving = false
       part.downloadId = null
       item.terminalFailureAt = item.terminalFailureAt ?: System.currentTimeMillis()
       persist(item, force = true)

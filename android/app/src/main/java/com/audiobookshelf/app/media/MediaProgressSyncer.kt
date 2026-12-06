@@ -360,6 +360,21 @@ class MediaProgressSyncer(
               lastSyncTime = System.currentTimeMillis()
             }
           } else {
+            if (errorMsg != null && errorMsg.contains("404") && playbackSession != null) {
+              // Upstream #2131 recovery: server closed the active session; fall back to local-session sync so progress is never dropped
+              AbsLogger.info("MediaProgressSyncer", "sync: Session $capturedSessionId returned 404; falling back to sendLocalProgressSync")
+              apiHandler.sendLocalProgressSync(playbackSession) { fallbackOk, fallbackErr ->
+                postCallback {
+                  if (fallbackOk && sessionGeneration == gen) {
+                    failedSyncs = 0
+                    playerNotificationService.alertSyncSuccess()
+                    lastSyncTime = System.currentTimeMillis()
+                  }
+                  cb(SyncResult(true, fallbackOk, fallbackErr ?: errorMsg))
+                }
+              }
+              return@postCallback
+            }
             if (sessionGeneration == gen) {
               failedSyncs++
               if (failedSyncs == 2) {

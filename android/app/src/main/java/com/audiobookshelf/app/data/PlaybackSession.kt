@@ -280,14 +280,17 @@ class PlaybackSession(
         metadataBuilder.putLong(MediaMetadataCompat.METADATA_KEY_DURATION, totalDurationMs)
       }
 
+      // Always populate cover art URIs so Android Auto dashboard/split-screen (#1973) can resolve art,
+      // and also attach the decoded Bitmap when available for immediate rendering.
+      metadataBuilder
+        .putString(MediaMetadataCompat.METADATA_KEY_ALBUM_ART_URI, coverUri.toString())
+        .putString(MediaMetadataCompat.METADATA_KEY_ART_URI, coverUri.toString())
+
       if (resolvedCoverBitmap != null) {
         metadataBuilder
           .putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, resolvedCoverBitmap)
           .putBitmap(MediaMetadataCompat.METADATA_KEY_ART, resolvedCoverBitmap)
-      } else {
-        metadataBuilder
-          .putString(MediaMetadataCompat.METADATA_KEY_ALBUM_ART_URI, coverUri.toString())
-          .putString(MediaMetadataCompat.METADATA_KEY_ART_URI, coverUri.toString())
+          .putBitmap(MediaMetadataCompat.METADATA_KEY_DISPLAY_ICON, resolvedCoverBitmap)
       }
 
       return metadataBuilder.build()

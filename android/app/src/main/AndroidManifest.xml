@@ -84,7 +84,7 @@
                  Voice search is handled via MediaSessionCompat.Callback.onPlayFromSearch()
                  in PlayerNotificationService. -->
 
-            <!-- Register URL scheme -->
+            <!-- Register URL scheme (including OIDC charcuterieshelf://oauth parity) -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
 
@@ -92,6 +92,7 @@
                 <category android:name="android.intent.category.BROWSABLE" />
 
                 <data android:scheme="@string/custom_url_scheme" />
+                <data android:scheme="@string/custom_url_scheme" android:host="oauth" />
             </intent-filter>
         </activity>
 
