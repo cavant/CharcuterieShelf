@@ -106,7 +106,7 @@ CharcuterieShelf includes an end-to-end automated testing and code review harnes
 
 ### 4.1 Running the Harness
 ```powershell
-# Run entire test harness (all 28 verification suites)
+# Run entire test harness (all 30 verification suites)
 npm run test:qa
 # or
 node scripts/run-qa-harness.js --all

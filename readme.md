@@ -5,7 +5,7 @@
 ### Android client for self-hosted Audiobookshelf servers with local/remote switching, Pocket Casts-style podcast controls, Material You themes, and SHA-256 + Shizuku in-app updates.
 
 [![Buy Me a Coffee](https://img.shields.io/badge/Support-Buy_Me_a_Coffee-FFDD00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/themagicsalami)
-[![Download Release APK](https://img.shields.io/badge/Download_APK-v0.14.21--beta-success?style=for-the-badge&logo=android&logoColor=white)](https://github.com/cavant/CharcuterieShelf/releases/latest/download/CharcuterieShelf.apk)
+[![Download Release APK](https://img.shields.io/badge/Download_APK-v0.14.22--beta-success?style=for-the-badge&logo=android&logoColor=white)](https://github.com/cavant/CharcuterieShelf/releases/latest/download/CharcuterieShelf.apk)
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg?style=for-the-badge)](https://www.gnu.org/licenses/gpl-3.0)
 [![Platform: Android](https://img.shields.io/badge/Platform-Android-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://github.com/cavant/CharcuterieShelf)
 [![Author: TheMagicSalami](https://img.shields.io/badge/Author-TheMagicSalami-red?style=for-the-badge)](https://github.com/cavant)
@@ -176,7 +176,7 @@ cd android
 
 ### QA & Verification Harness
 ```powershell
-npm run test:qa              # Run all 28 automated verification suites
+npm run test:qa              # Run all 30 automated verification suites
 npm run test:full            # Full QA + Nuxt generate + Android Gradle debug compile
 npm test                     # Frontend unit & regression tests
 npm run test:i18n            # i18n syntax & ASCII sort check (42 locales)
