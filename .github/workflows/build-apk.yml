@@ -46,7 +46,7 @@ jobs:
       - name: build Android app
         run: |
           chmod +x ./android/gradlew
-          ./android/gradlew assembleDebug -p android --no-daemon
+          ./android/gradlew assembleDebug -p android --no-daemon -Dorg.gradle.java.home="$JAVA_HOME"
 
       - name: rename apk
         working-directory: android/app/build/outputs/apk/debug/

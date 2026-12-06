@@ -55,16 +55,21 @@ jobs:
           INPUT_PRERELEASE: ${{ inputs.prerelease || false }}
           PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
         run: |
+          PKG_VER="$(node -p "require('./package.json').version")"
           if [ "$EVENT_NAME" = "push" ] && [[ "$REF_NAME" == v* ]]; then
             TAG="$REF_NAME"
             VER="${TAG#v}"
+            if [ "$PKG_VER" != "$VER" ]; then
+              echo "::error::Tag version (${VER}) does not match package.json version (${PKG_VER}). Run scripts/bump-version.js before tagging."
+              exit 1
+            fi
           else
-            VER="$(node -p "require('./package.json').version")"
+            VER="$PKG_VER"
             TAG="v${VER}"
           fi
 
           IS_PRERELEASE="false"
-          if [[ "$TAG" == *-beta* ]] || [ "$INPUT_PRERELEASE" = "true" ]; then
+          if [[ "$TAG" == *-* ]] || [ "$INPUT_PRERELEASE" = "true" ]; then
             IS_PRERELEASE="true"
           fi
 
@@ -114,6 +119,10 @@ jobs:
             exit 1
           fi
           printf '%s' "$KEYSTORE_BASE64" | tr -d '\n\r ' | base64 -d > android/app/release-key.jks
+          if [ ! -s android/app/release-key.jks ]; then
+            echo "::error::Decoded android/app/release-key.jks is empty. Verify KEYSTORE_BASE64 secret."
+            exit 1
+          fi
 
       - name: Build signed Release APK and AAB
         env:
@@ -121,7 +130,7 @@ jobs:
           RELEASE_STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           RELEASE_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: ./android/gradlew assembleRelease bundleRelease -p android --no-daemon
+        run: ./android/gradlew assembleRelease bundleRelease -p android --no-daemon -Dorg.gradle.java.home="$JAVA_HOME"
 
       - name: Clean up release keystore
         if: always()

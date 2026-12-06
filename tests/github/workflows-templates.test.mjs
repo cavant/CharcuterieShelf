@@ -30,7 +30,7 @@ describe('GitHub Actions CI/CD Workflows & Issue Templates Integrity', () => {
     }
   });
 
-  test('Android build workflows make gradlew executable and use Java 21', () => {
+  test('Android build workflows make gradlew executable, use Java 21, and avoid hardcoded Windows JDK override', () => {
     const androidWorkflows = ['build-apk.yml', 'deploy-apk.yml', 'upstream-sync.yml', 'release-apk.yml'];
 
     for (const file of androidWorkflows) {
@@ -38,7 +38,17 @@ describe('GitHub Actions CI/CD Workflows & Issue Templates Integrity', () => {
       assert.ok(content.includes('chmod +x ./android/gradlew'), `${file} must make gradlew executable`);
       assert.ok(content.includes('java-version: 21'), `${file} must use Java 21`);
       assert.ok(content.includes('run-qa-harness.js'), `${file} must execute QA test harness`);
+      assert.ok(
+        content.includes('-Dorg.gradle.java.home="$JAVA_HOME"'),
+        `${file} must pass -Dorg.gradle.java.home="$JAVA_HOME" for Linux CI portability`
+      );
     }
+
+    const gradleProps = fs.readFileSync(path.resolve('android/gradle.properties'), 'utf8');
+    assert.ok(
+      !/^\s*org\.gradle\.java\.home\s*=/m.test(gradleProps),
+      'android/gradle.properties must not hardcode a machine-specific org.gradle.java.home path'
+    );
   });
 
   test('upstream-sync.yml isolates upstream tags, preserves merge=ours, emits SHA256SUMS, and cleans up keystore', () => {
@@ -48,7 +58,15 @@ describe('GitHub Actions CI/CD Workflows & Issue Templates Integrity', () => {
     assert.ok(upstreamSync.includes('refs/upstream-tags'), 'upstream-sync must isolate tags into refs/upstream-tags');
     assert.ok(upstreamSync.includes('remote.upstream.tagOpt --no-tags'), 'upstream-sync must disable automatic upstream tag import');
     assert.ok(upstreamSync.includes('scripts/bump-version.js'), 'upstream-sync must invoke scripts/bump-version.js');
-    assert.ok(upstreamSync.includes('scripts/upstream-conflict-runbook.md'), 'upstream-sync must reference upstream-conflict-runbook.md on conflict');
+    assert.ok(
+      upstreamSync.includes('/blob/master/scripts/upstream-conflict-runbook.md'),
+      'upstream-sync must link upstream-conflict-runbook.md via full GitHub blob URL'
+    );
+    assert.ok(
+      fs.existsSync(path.resolve('scripts/upstream-conflict-runbook.md')),
+      'scripts/upstream-conflict-runbook.md must exist in the repository'
+    );
+    assert.ok(upstreamSync.includes('is-ancestor'), 'upstream-sync must guard against already-merged upstream tags');
     assert.ok(upstreamSync.includes('SHA256SUMS.txt'), 'upstream-sync must emit SHA256SUMS.txt');
     assert.ok(upstreamSync.includes('if: always()'), 'upstream-sync must clean up release-key.jks with if: always()');
     assert.ok(upstreamSync.includes('rm -f android/app/release-key.jks'), 'upstream-sync must remove release-key.jks');
@@ -60,6 +78,7 @@ describe('GitHub Actions CI/CD Workflows & Issue Templates Integrity', () => {
     assert.ok(releaseApk.includes('assembleRelease'), 'release-apk must build release APK');
     assert.ok(releaseApk.includes('bundleRelease'), 'release-apk must build release AAB');
     assert.ok(releaseApk.includes('SHA256SUMS.txt'), 'release-apk must generate SHA256SUMS.txt');
+    assert.ok(/\[\s*!?\s*-s\s+android\/app\/release-key\.jks\s*\]/.test(releaseApk), 'release-apk must verify non-empty decoded keystore');
     assert.ok(releaseApk.includes('if: always()'), 'release-apk must clean up secrets/keystore with if: always()');
     assert.ok(releaseApk.includes('rm -f android/app/release-key.jks'), 'release-apk must remove release-key.jks');
     assert.ok(releaseApk.includes('scripts/publish_to_play_store.py'), 'release-apk must invoke publish_to_play_store.py');
@@ -78,6 +97,8 @@ describe('GitHub Actions CI/CD Workflows & Issue Templates Integrity', () => {
     );
     assert.ok(deployApk.includes('ghpages/index.html'), 'deploy-apk must copy template to ghpages/index.html');
     assert.ok(deployApk.includes('workflow_dispatch:'), 'deploy-apk must support workflow_dispatch');
+    assert.ok(deployApk.includes('per_page=100'), 'deploy-apk must query per_page=100 releases');
+    assert.ok(deployApk.includes('/releases/latest'), 'deploy-apk must fall back to /releases/latest for stable manifest');
     assert.ok(deployApk.includes('ghpages/latest.json'), 'deploy-apk must emit ghpages/latest.json');
     assert.ok(deployApk.includes('ghpages/latest-beta.json'), 'deploy-apk must emit ghpages/latest-beta.json');
   });

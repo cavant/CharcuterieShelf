@@ -45,7 +45,7 @@ jobs:
       - name: build Android app
         run: |
           chmod +x ./android/gradlew
-          ./android/gradlew assembleDebug -p android --no-daemon
+          ./android/gradlew assembleDebug -p android --no-daemon -Dorg.gradle.java.home="$JAVA_HOME"
 
       - name: rename apk
         working-directory: android/app/build/outputs/apk/debug/
@@ -184,7 +184,7 @@ jobs:
           async function main() {
             let validReleases = [];
             try {
-              const res = await fetch(`https://api.github.com/repos/${repo}/releases?per_page=30`, {
+              const res = await fetch(`https://api.github.com/repos/${repo}/releases?per_page=100`, {
                 headers: apiHeaders()
               });
               if (res.ok) {
@@ -201,7 +201,30 @@ jobs:
               console.warn(`Failed to query GitHub Releases API: ${err.message}; emitting fallback manifests.`);
             }
 
-            const stableRelease = pickNewestRelease(validReleases.filter((r) => !r.prerelease));
+            let stableRelease = pickNewestRelease(validReleases.filter((r) => !r.prerelease));
+            if (!stableRelease) {
+              try {
+                const latestRes = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, {
+                  headers: apiHeaders()
+                });
+                if (latestRes.ok) {
+                  const latestData = await latestRes.json();
+                  if (
+                    latestData &&
+                    !latestData.draft &&
+                    !latestData.prerelease &&
+                    Array.isArray(latestData.assets) &&
+                    latestData.assets.some((a) => a.name && a.name.endsWith('.apk'))
+                  ) {
+                    stableRelease = latestData;
+                  }
+                } else if (latestRes.status !== 404) {
+                  console.warn(`GitHub /releases/latest returned HTTP ${latestRes.status}.`);
+                }
+              } catch (err) {
+                console.warn(`Failed to query /releases/latest: ${err.message}`);
+              }
+            }
             const betaRelease = pickNewestRelease(validReleases);
 
             const latestManifest = await toManifest(stableRelease, false);
