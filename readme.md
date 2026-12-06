@@ -43,6 +43,20 @@ While the official Audiobookshelf app is phenomenal, CharcuterieShelf was create
 
 ## ✨ Key Features & Screenshots
 
+### ✂️ Podcast Episode Ad Removal (Offline + Optional BYO AI)
+- **3-Tier Detection Engine**: Automatically detects sponsor/ad breaks offline from embedded chapter markers and show-notes timestamps, supports manual `MM:SS - MM:SS` cut ranges, and integrates with optional user-configured self-hosted (e.g. Podly) or OpenAI-compatible AI endpoints (never forwarding Audiobookshelf server tokens).
+- **Non-Destructive Auto-Skip & Lossless File Splicing**: Choose instant reversible playback auto-skip OR physically strip ad segments from downloaded **MP3** (lossless MPEG frame slicer) and **M4A/MP4/AAC** (Android `MediaExtractor` + `MediaMuxer`) files with automatic duration, chapter, and progress remapping and zero FFmpeg binary bloat.
+
+### 🎙️ Native Voice Boost, Smart Storage & Persistent Up Next Queue
+- **Voice Boost (`LoudnessEnhancer`)**: Per-podcast native Android loudness enhancement (`+6 dB`) that restores automatically when switching to audiobooks or ending playback.
+- **Smart Storage Caps & 1-Tap Cleanup**: Live downloaded storage usage counter and automated pruning by per-show episode cap or global storage cap while protecting the active playback session.
+- **Persistent Up Next Queue**: Drag-and-drop reorderable `Up Next` modal (`SideDrawer` + fullscreen player badge), per-account persistence, and guarded auto-advance on natural episode completion.
+- **Hybrid Podcast Progress Sync & Background Poller**: Cold-start safe `local_stream_` persistence, cross-device RSS bookmark snapshots (`cs_rss_v1:`), timestamp-based progress merging, and Android `WorkManager` periodic episode polling with `/api/podcasts/feed` fallback.
+
+### 🔄 Automated Upstream Sync & Hardened SHA-256 In-App Updater
+- **Stable / Beta Channels & SHA-256 Verification**: Switch between Stable and Beta releases in Settings, fetch rate-limit-free GitHub Pages manifests (`latest.json` / `latest-beta.json`) with Releases API fallback, and verify APK SHA-256 checksums over an allowlisted HTTPS redirect chain before installing.
+- **Automated Upstream Sync CI**: Daily GitHub Actions workflow tracks `advplyr/audiobookshelf-app` via isolated `refs/upstream-tags/*`, runs the 21-suite QA harness, opens sync PRs, and publishes signed releases with `SHA256SUMS.txt`.
+
 ### 📥 Resilient Download Manager & Queue Recovery
 - **Dedicated Download Manager**: Redesigned `/downloading` view with media card thumbnails, real-time download percentages, downloaded vs total MB counters, and animated indicators.
 - **Error Recovery & Exponential Backoff**: Prevents download stalls with smart exponential retry backoff (1s, 2s, 4s, 8s, 16s, capped at 30s; max 5 retries) and dispatches failure notifications if retries are exhausted.
