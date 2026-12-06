@@ -5,12 +5,16 @@ import { App } from '@capacitor/app'
 import { Capacitor } from '@capacitor/core'
 import pkg from '@/package.json'
 
-import { parseSemver, isNewerVersion } from '@/utils/semverUtils'
+import { isNewerVersion, parseSha256Sums, selectBestRelease } from '@/utils/semverUtils'
+
+const PAGES_BASE_URL = 'https://cavant.github.io/CharcuterieShelf'
+const GITHUB_RELEASES_API = 'https://api.github.com/repos/cavant/CharcuterieShelf/releases?per_page=15'
 
 export default (context, inject) => {
   const { app, $config } = context
   const state = Vue.observable({
-    currentVersion: $config?.version || app?.$config?.version || pkg.version || '0.14.14-beta',
+    currentVersion: $config?.version || app?.$config?.version || pkg.version || '0.14.19-beta',
+    channel: 'stable',
     isChecking: false,
     updateAvailable: false,
     latestRelease: null,
@@ -18,6 +22,20 @@ export default (context, inject) => {
     isDownloading: false,
     downloadError: null
   })
+
+  const getLocalStore = () => app?.$localStore || context.$localStore || Vue.prototype.$localStore
+
+  const syncChannelPreference = async () => {
+    try {
+      const store = getLocalStore()
+      if (store?.getUpdateChannel) {
+        state.channel = await store.getUpdateChannel()
+      }
+    } catch (err) {
+      console.warn('[AppUpdater] Failed to read update channel preference', err)
+    }
+    return state.channel
+  }
 
   const syncNativeVersion = async () => {
     if (Capacitor.isNativePlatform()) {
@@ -34,8 +52,53 @@ export default (context, inject) => {
     }
   }
   syncNativeVersion()
+  syncChannelPreference()
 
   let progressListener = null
+
+  const fetchPagesManifest = async (channel) => {
+    const manifestName = channel === 'beta' ? 'latest-beta.json' : 'latest.json'
+    const url = `${PAGES_BASE_URL}/${manifestName}`
+    try {
+      const response = await fetch(url, {
+        headers: { Accept: 'application/json' },
+        cache: 'no-store'
+      })
+      if (!response.ok) return null
+      const manifest = await response.json()
+      if (!manifest || !manifest.tagName || !manifest.apkUrl) return null
+      if (channel === 'stable' && manifest.prerelease) return null
+      return {
+        tagName: manifest.tagName,
+        name: manifest.name || manifest.tagName,
+        body: manifest.body || '',
+        publishedAt: manifest.publishedAt || null,
+        htmlUrl: manifest.htmlUrl || 'https://github.com/cavant/CharcuterieShelf/releases',
+        apkUrl: manifest.apkUrl,
+        apkName: manifest.apkName || 'CharcuterieShelf-update.apk',
+        apkSize: manifest.apkSize || 0,
+        sha256: manifest.sha256 || null,
+        prerelease: Boolean(manifest.prerelease),
+        channel
+      }
+    } catch (err) {
+      console.warn(`[AppUpdater] Pages manifest (${manifestName}) unavailable, falling back to GitHub API:`, err?.message || err)
+      return null
+    }
+  }
+
+  const fetchSha256FromAsset = async (sha256Asset, apkName) => {
+    if (!sha256Asset?.browser_download_url || !apkName) return null
+    try {
+      const res = await fetch(sha256Asset.browser_download_url, { cache: 'no-store' })
+      if (!res.ok) return null
+      const text = await res.text()
+      return parseSha256Sums(text, apkName)
+    } catch (err) {
+      console.warn('[AppUpdater] Failed to fetch SHA256SUMS.txt:', err?.message || err)
+      return null
+    }
+  }
 
   const updater = {
     get state() {
@@ -43,6 +106,9 @@ export default (context, inject) => {
     },
     get currentVersion() {
       return state.currentVersion
+    },
+    get channel() {
+      return state.channel
     },
     get updateAvailable() {
       return state.updateAvailable
@@ -63,6 +129,16 @@ export default (context, inject) => {
       return state.downloadError
     },
 
+    async setChannel(channel) {
+      const normalized = channel === 'beta' ? 'beta' : 'stable'
+      state.channel = normalized
+      const store = getLocalStore()
+      if (store?.setUpdateChannel) {
+        await store.setUpdateChannel(normalized)
+      }
+      return normalized
+    },
+
     async checkForUpdate(isManual = false) {
       if (state.isChecking) return { updateAvailable: state.updateAvailable, latestRelease: state.latestRelease }
       state.isChecking = true
@@ -70,52 +146,59 @@ export default (context, inject) => {
 
       try {
         await syncNativeVersion()
-        console.log('[AppUpdater] Checking for updates from GitHub (Current:', state.currentVersion, ')...')
-        const response = await fetch('https://api.github.com/repos/cavant/CharcuterieShelf/releases', {
-          headers: {
-            Accept: 'application/vnd.github+json',
-            'User-Agent': 'CharcuterieShelf-App'
+        const channel = await syncChannelPreference()
+        console.log(`[AppUpdater] Checking for updates (channel=${channel}, current=${state.currentVersion})...`)
+
+        // 1. Primary: GitHub Pages manifest (avoids unauthenticated GitHub API rate limits)
+        let candidate = await fetchPagesManifest(channel)
+
+        // 2. Fallback: GitHub Releases API
+        if (!candidate) {
+          const response = await fetch(GITHUB_RELEASES_API, {
+            headers: {
+              Accept: 'application/vnd.github+json',
+              'User-Agent': 'CharcuterieShelf-App'
+            }
+          })
+          if (!response.ok) {
+            throw new Error(`GitHub API error: ${response.status} ${response.statusText}`)
           }
-        })
-
-        if (!response.ok) {
-          throw new Error(`GitHub API error: ${response.status} ${response.statusText}`)
+          const releases = await response.json()
+          const best = selectBestRelease(releases, state.currentVersion, channel)
+          if (!best) {
+            state.updateAvailable = false
+            return { updateAvailable: false }
+          }
+          const sha256 = await fetchSha256FromAsset(best.sha256Asset, best.apkAsset.name)
+          candidate = {
+            tagName: best.release.tag_name,
+            name: best.release.name || best.release.tag_name,
+            body: best.release.body || '',
+            publishedAt: best.release.published_at,
+            htmlUrl: best.release.html_url,
+            apkUrl: best.apkAsset.browser_download_url,
+            apkName: best.apkAsset.name,
+            apkSize: best.apkAsset.size || 0,
+            sha256,
+            prerelease: Boolean(best.release.prerelease),
+            channel
+          }
         }
 
-        const releases = await response.json()
-        const validReleases = releases.filter((r) => !r.draft)
-        if (!validReleases.length) {
-          console.log('[AppUpdater] No valid releases found.')
-          state.updateAvailable = false
-          return { updateAvailable: false }
-        }
+        const isNewer = isNewerVersion(state.currentVersion, candidate.tagName)
+        console.log(`[AppUpdater] Latest (${channel}): ${candidate.tagName} vs Current: ${state.currentVersion} => Is newer: ${isNewer}`)
 
-        const newest = validReleases[0]
-        const apkAsset = newest.assets?.find((a) => a.name.endsWith('.apk'))
-        const isNewer = isNewerVersion(state.currentVersion, newest.tag_name)
-
-        console.log(`[AppUpdater] Latest: ${newest.tag_name} vs Current: ${state.currentVersion} => Is newer: ${isNewer}`)
-
-        if (isNewer && apkAsset) {
+        if (isNewer && candidate.apkUrl) {
           state.updateAvailable = true
-          state.latestRelease = {
-            tagName: newest.tag_name,
-            name: newest.name || newest.tag_name,
-            body: newest.body || '',
-            publishedAt: newest.published_at,
-            htmlUrl: newest.html_url,
-            apkUrl: apkAsset.browser_download_url,
-            apkName: apkAsset.name,
-            apkSize: apkAsset.size
-          }
+          state.latestRelease = candidate
 
           const bus = app.$eventBus || Vue.prototype.$eventBus
           bus?.$emit('app-update-available', state.latestRelease)
           return { updateAvailable: true, latestRelease: state.latestRelease }
-        } else {
-          state.updateAvailable = false
-          return { updateAvailable: false, latestRelease: newest }
         }
+
+        state.updateAvailable = false
+        return { updateAvailable: false, latestRelease: candidate }
       } catch (e) {
         console.error('[AppUpdater] Failed to check for updates', e)
         state.downloadError = e.message
@@ -153,7 +236,6 @@ export default (context, inject) => {
       state.downloadError = null
 
       try {
-        // Remove previous listener if any
         if (progressListener) {
           await progressListener.remove()
           progressListener = null
@@ -168,7 +250,9 @@ export default (context, inject) => {
 
         console.log('[AppUpdater] Starting download and install of', state.latestRelease.apkUrl)
         const result = await AbsAppUpdater.downloadAndInstall({
-          url: state.latestRelease.apkUrl
+          url: state.latestRelease.apkUrl,
+          expectedSha256: state.latestRelease.sha256 || null,
+          fileName: state.latestRelease.apkName || null
         })
 
         console.log('[AppUpdater] downloadAndInstall completed', JSON.stringify(result))

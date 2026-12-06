@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { test, describe } from 'node:test';
-import { parseSemver, isNewerVersion } from '../../utils/semverUtils.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { parseSemver, isNewerVersion, parseSha256Sums, selectBestRelease } from '../../utils/semverUtils.js';
+
+const require = createRequire(import.meta.url);
+const bumpVersionCjs = require('../../scripts/bump-version.js');
 
 describe('In-App Update Checker & Semver Engine', () => {
   test('parseSemver parses standard semantic versions', () => {
@@ -101,5 +107,97 @@ describe('In-App Update Checker & Semver Engine', () => {
     assert.ok(apkAsset, 'Should find an APK asset');
     assert.strictEqual(apkAsset.name, 'CharcuterieShelf.apk');
     assert.strictEqual(apkAsset.browser_download_url, 'https://example.com/CharcuterieShelf.apk');
+  });
+
+  test('isNewerVersion supports cs fork stage rank (beta < cs < rc < stable) in sync with bump-version.js', () => {
+    assert.strictEqual(isNewerVersion('0.15.0-beta.2', '0.15.0-cs.1'), true);
+    assert.strictEqual(isNewerVersion('0.15.0-cs.1', '0.15.0-beta.2'), false);
+    assert.strictEqual(isNewerVersion('0.15.0-cs.1', '0.15.0-cs.2'), true);
+    assert.strictEqual(isNewerVersion('0.15.0-cs.2', '0.15.0-rc.1'), true);
+    assert.strictEqual(isNewerVersion('0.15.0-cs.2', '0.15.0'), true);
+    assert.strictEqual(bumpVersionCjs.isNewerVersion('0.15.0-beta.2', '0.15.0-cs.1'), true);
+    assert.strictEqual(bumpVersionCjs.isNewerVersion('0.15.0-cs.2', '0.15.0-rc.1'), true);
+  });
+
+  test('parseSha256Sums resolves matching APK digest across standard, binary-star, and path-prefixed lines', () => {
+    const validHash = 'A'.repeat(64);
+    const otherHash = 'b'.repeat(64);
+    const sums = [
+      `${otherHash}  CharcuterieShelf-v0.15.0.aab`,
+      `${validHash}  *./CharcuterieShelf-v0.15.0.apk`,
+      `not-a-hash  broken.apk`
+    ].join('\n');
+
+    assert.strictEqual(parseSha256Sums(sums, 'CharcuterieShelf-v0.15.0.apk'), 'a'.repeat(64));
+    assert.strictEqual(parseSha256Sums(sums, 'missing.apk'), null);
+    assert.strictEqual(parseSha256Sums('', 'CharcuterieShelf-v0.15.0.apk'), null);
+  });
+
+  test('selectBestRelease filters prereleases on stable channel and picks highest semver regardless of order', () => {
+    const releases = [
+      {
+        tag_name: 'v0.15.1-beta.1',
+        draft: false,
+        prerelease: true,
+        assets: [
+          { name: 'CharcuterieShelf-v0.15.1-beta.1.apk', browser_download_url: 'https://github.com/cavant/CharcuterieShelf/releases/download/v0.15.1-beta.1/CharcuterieShelf-v0.15.1-beta.1.apk' },
+          { name: 'SHA256SUMS.txt', browser_download_url: 'https://github.com/cavant/CharcuterieShelf/releases/download/v0.15.1-beta.1/SHA256SUMS.txt' }
+        ]
+      },
+      {
+        tag_name: 'v0.14.20',
+        draft: false,
+        prerelease: false,
+        assets: [{ name: 'CharcuterieShelf-v0.14.20.apk', browser_download_url: 'https://github.com/cavant/CharcuterieShelf/releases/download/v0.14.20/CharcuterieShelf-v0.14.20.apk' }]
+      },
+      {
+        tag_name: 'v0.15.0',
+        draft: false,
+        prerelease: false,
+        assets: [
+          { name: 'CharcuterieShelf-v0.15.0.apk', browser_download_url: 'https://github.com/cavant/CharcuterieShelf/releases/download/v0.15.0/CharcuterieShelf-v0.15.0.apk' },
+          { name: 'SHA256SUMS.txt', browser_download_url: 'https://github.com/cavant/CharcuterieShelf/releases/download/v0.15.0/SHA256SUMS.txt' }
+        ]
+      },
+      {
+        tag_name: 'v0.16.0',
+        draft: false,
+        prerelease: false,
+        assets: [{ name: 'source.zip', browser_download_url: 'https://github.com/cavant/CharcuterieShelf/releases/download/v0.16.0/source.zip' }]
+      }
+    ];
+
+    const stable = selectBestRelease(releases, '0.14.19-beta', 'stable');
+    assert.ok(stable);
+    assert.strictEqual(stable.release.tag_name, 'v0.15.0');
+    assert.strictEqual(stable.apkAsset.name, 'CharcuterieShelf-v0.15.0.apk');
+    assert.strictEqual(stable.sha256Asset.name, 'SHA256SUMS.txt');
+
+    const beta = selectBestRelease(releases, '0.14.19-beta', 'beta');
+    assert.ok(beta);
+    assert.strictEqual(beta.release.tag_name, 'v0.15.1-beta.1');
+
+    const upToDate = selectBestRelease(releases, '0.15.0', 'stable');
+    assert.strictEqual(upToDate, null);
+  });
+
+  test('AbsAppUpdater.kt and appUpdater.js enforce HTTPS allowlist, redirect checks, SHA-256 verification, and Pages manifests', () => {
+    const updaterKt = fs.readFileSync(
+      path.resolve('android/app/src/main/java/com/audiobookshelf/app/plugins/AbsAppUpdater.kt'),
+      'utf8'
+    );
+    const updaterJs = fs.readFileSync(path.resolve('plugins/appUpdater.js'), 'utf8');
+
+    assert.ok(updaterKt.includes('followRedirects(false)'), 'AbsAppUpdater.kt must disable blind automatic redirects');
+    assert.ok(updaterKt.includes('MessageDigest.getInstance("SHA-256")'), 'AbsAppUpdater.kt must verify SHA-256 digest');
+    assert.ok(updaterKt.includes('handleOnDestroy'), 'AbsAppUpdater.kt must cancel coroutine scope in handleOnDestroy');
+    assert.ok(updaterKt.includes('cavant.github.io'), 'AbsAppUpdater.kt must allowlist cavant.github.io');
+    assert.ok(updaterKt.includes('objects.githubusercontent.com'), 'AbsAppUpdater.kt must allowlist objects.githubusercontent.com');
+    assert.ok(updaterKt.includes('canonicalPath'), 'AbsAppUpdater.kt must enforce download directory containment');
+
+    assert.ok(updaterJs.includes('latest.json'), 'appUpdater.js must support Pages latest.json manifest');
+    assert.ok(updaterJs.includes('latest-beta.json'), 'appUpdater.js must support Pages latest-beta.json manifest');
+    assert.ok(updaterJs.includes('expectedSha256'), 'appUpdater.js must pass expectedSha256 to native updater');
+    assert.ok(updaterJs.includes('setChannel'), 'appUpdater.js must expose setChannel');
   });
 });

@@ -9,6 +9,7 @@ const STAGE_RANKS = {
   beta: 3,
   b: 3,
   preview: 4,
+  cs: 4,
   rc: 5
 }
 
@@ -64,7 +65,51 @@ export function isNewerVersion(currentVer, latestVer) {
   return false
 }
 
+export function parseSha256Sums(text, filename) {
+  if (!text || !filename) return null
+  const targetName = String(filename).trim().replace(/^.*[\\/]/, '')
+  if (!targetName) return null
+
+  const lines = String(text).split(/\r?\n/)
+  for (const line of lines) {
+    const match = line.trim().match(/^([a-fA-F0-9]{64})\s+\*?(.+)$/)
+    if (!match) continue
+    const entryName = match[2].trim().replace(/^\.\//, '').replace(/^.*[\\/]/, '')
+    if (entryName === targetName) {
+      return match[1].toLowerCase()
+    }
+  }
+  return null
+}
+
+export function selectBestRelease(releases, currentVersion, channel = 'stable') {
+  if (!Array.isArray(releases) || !releases.length) return null
+  const normalizedChannel = channel === 'beta' ? 'beta' : 'stable'
+
+  const candidates = releases
+    .filter((r) => r && !r.draft && r.tag_name)
+    .filter((r) => (normalizedChannel === 'beta' ? true : !r.prerelease))
+    .map((release) => {
+      const assets = Array.isArray(release.assets) ? release.assets : []
+      const apkAsset = assets.find((a) => a && a.name && a.name.endsWith('.apk') && a.browser_download_url)
+      if (!apkAsset) return null
+      const sha256Asset = assets.find((a) => a && a.name === 'SHA256SUMS.txt' && a.browser_download_url) || null
+      return { release, apkAsset, sha256Asset }
+    })
+    .filter(Boolean)
+    .filter(({ release }) => isNewerVersion(currentVersion, release.tag_name))
+
+  if (!candidates.length) return null
+
+  return candidates.reduce((best, candidate) => {
+    if (!best) return candidate
+    return isNewerVersion(best.release.tag_name, candidate.release.tag_name) ? candidate : best
+  }, null)
+}
+
 export default {
   parseSemver,
-  isNewerVersion
+  isNewerVersion,
+  parseSha256Sums,
+  selectBestRelease
 }

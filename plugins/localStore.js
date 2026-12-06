@@ -611,6 +611,27 @@ export class LocalStorage {
 
     return hydratedEntries
   }
+
+  // ── In-App Updater Channel Preference ──────────────────────────────────
+  async getUpdateChannel() {
+    try {
+      const obj = (await this.preferences.get({ key: 'updateChannel' })) || {}
+      return obj.value === 'beta' ? 'beta' : 'stable'
+    } catch (error) {
+      console.error('[LocalStorage] Failed to get update channel', error)
+      return 'stable'
+    }
+  }
+
+  async setUpdateChannel(channel) {
+    const normalized = channel === 'beta' ? 'beta' : 'stable'
+    try {
+      await this.preferences.set({ key: 'updateChannel', value: normalized })
+    } catch (error) {
+      console.error('[LocalStorage] Failed to set update channel', error)
+    }
+    return normalized
+  }
 }
 
 export default ({ app, store }, inject) => {

@@ -275,9 +275,32 @@
         </button>
       </div>
 
-      <p class="text-xs text-fg-muted mb-4 leading-relaxed">
-        Automatically checks GitHub Releases for new updates and installs APKs directly without requiring manual sideloading.
+      <p class="text-xs text-fg-muted mb-3 leading-relaxed">
+        Automatically checks GitHub Releases for new updates and verifies APK SHA-256 checksums before installing.
       </p>
+
+      <!-- Release Channel Toggle (Stable / Beta) -->
+      <div class="flex items-center justify-between bg-bg/50 border border-border/40 rounded-xl p-2 mb-4">
+        <span class="text-xs font-semibold text-fg pl-2">Update Channel</span>
+        <div class="inline-flex rounded-lg bg-secondary/70 p-0.5">
+          <button
+            type="button"
+            class="min-h-[36px] px-3 py-1.5 rounded-md text-xs font-semibold transition-colors"
+            :class="updateChannel === 'stable' ? 'bg-accent text-on-accent shadow-sm' : 'text-fg-muted hover:text-fg'"
+            @click="selectUpdateChannel('stable')"
+          >
+            Stable
+          </button>
+          <button
+            type="button"
+            class="min-h-[36px] px-3 py-1.5 rounded-md text-xs font-semibold transition-colors"
+            :class="updateChannel === 'beta' ? 'bg-accent text-on-accent shadow-sm' : 'text-fg-muted hover:text-fg'"
+            @click="selectUpdateChannel('beta')"
+          >
+            Beta
+          </button>
+        </div>
+      </div>
 
       <div class="flex items-center space-x-3">
         <button
@@ -591,7 +614,10 @@ export default {
       return this.$appUpdater?.isChecking || false
     },
     currentAppVersion() {
-      return this.$appUpdater?.currentVersion || this.$config?.version || '0.14.14-beta'
+      return this.$appUpdater?.currentVersion || this.$config?.version || '0.14.19-beta'
+    },
+    updateChannel() {
+      return this.$appUpdater?.channel || 'stable'
     },
     // This is flipped because alt view was the default until v0.9.61-beta
     enableBookshelfView: {
@@ -753,6 +779,12 @@ export default {
     }
   },
   methods: {
+    async selectUpdateChannel(channel) {
+      await this.$hapticsImpact()
+      if (!this.$appUpdater?.setChannel) return
+      await this.$appUpdater.setChannel(channel)
+      this.$toast.info(`Update channel set to ${channel === 'beta' ? 'Beta' : 'Stable'}`)
+    },
     async checkManualUpdate() {
       await this.$hapticsImpact()
       if (!this.$appUpdater) return

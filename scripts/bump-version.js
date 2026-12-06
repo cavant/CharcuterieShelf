@@ -10,7 +10,7 @@
 const fs = require('fs');
 const path = require('path');
 
-// KEEP IN SYNC WITH utils/semverUtils.js (CJS copy for Node 20 CI compatibility; e.g., cs: 4 in Task 10).
+// KEEP IN SYNC WITH utils/semverUtils.js (CJS copy for Node 20 CI compatibility).
 const STAGE_RANKS = {
   dev: 1,
   alpha: 2,
@@ -18,6 +18,7 @@ const STAGE_RANKS = {
   beta: 3,
   b: 3,
   preview: 4,
+  cs: 4,
   rc: 5
 };
 

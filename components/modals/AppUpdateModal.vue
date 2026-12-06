@@ -8,7 +8,15 @@
             <span class="material-symbols text-2xl">system_update</span>
           </div>
           <div>
-            <h3 class="text-base font-bold text-fg leading-tight">Update Available</h3>
+            <h3 class="text-base font-bold text-fg leading-tight flex items-center gap-2">
+              <span>Update Available</span>
+              <span
+                class="px-2 py-0.5 rounded-full text-2xs font-bold uppercase"
+                :class="releaseChannel === 'beta' ? 'bg-amber-500/20 text-amber-400' : 'bg-accent/20 text-accent'"
+              >
+                {{ releaseChannel === 'beta' ? 'Beta' : 'Stable' }}
+              </span>
+            </h3>
             <p class="text-xs text-fg-muted">
               CharcuterieShelf <span class="font-mono text-accent font-semibold">{{ releaseTag }}</span>
             </p>
@@ -27,17 +35,29 @@
       <!-- Content -->
       <div class="py-4 space-y-4 max-h-[60vh] overflow-y-auto pr-1">
         <!-- Version comparison card -->
-        <div class="bg-primary/40 rounded-xl p-3.5 border border-border/50 flex items-center justify-between">
-          <div>
-            <p class="text-2xs text-fg-muted uppercase font-semibold">Installed Version</p>
-            <p class="text-xs font-mono text-fg font-semibold">{{ currentVersion }}</p>
+        <div class="bg-primary/40 rounded-xl p-3.5 border border-border/50 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <div>
+              <p class="text-2xs text-fg-muted uppercase font-semibold">Installed Version</p>
+              <p class="text-xs font-mono text-fg font-semibold">{{ currentVersion }}</p>
+            </div>
+            <div class="flex items-center space-x-2 text-accent px-2">
+              <span class="material-symbols text-sm">arrow_forward</span>
+            </div>
+            <div class="text-right">
+              <p class="text-2xs text-fg-muted uppercase font-semibold">Latest Release</p>
+              <p class="text-xs font-mono text-accent font-bold">{{ releaseTag }}</p>
+            </div>
           </div>
-          <div class="flex items-center space-x-2 text-accent px-2">
-            <span class="material-symbols text-sm">arrow_forward</span>
-          </div>
-          <div class="text-right">
-            <p class="text-2xs text-fg-muted uppercase font-semibold">Latest Release</p>
-            <p class="text-xs font-mono text-accent font-bold">{{ releaseTag }}</p>
+          <div class="flex items-center justify-between pt-2 border-t border-border/40 text-2xs">
+            <span v-if="hasSha256" class="inline-flex items-center gap-1 text-success font-semibold">
+              <span class="material-symbols text-sm">verified_user</span>
+              SHA-256 Checksum Verified on Install
+            </span>
+            <span v-else class="inline-flex items-center gap-1 text-fg-muted">
+              <span class="material-symbols text-sm">info</span>
+              Checksum unavailable for this release
+            </span>
           </div>
         </div>
 
@@ -170,6 +190,14 @@ export default {
     },
     hasApk() {
       return !!this.latestRelease?.apkUrl
+    },
+    hasSha256() {
+      return !!this.latestRelease?.sha256
+    },
+    releaseChannel() {
+      if (this.latestRelease?.channel) return this.latestRelease.channel
+      if (this.latestRelease?.prerelease) return 'beta'
+      return this.$appUpdater?.channel || 'stable'
     },
     isDownloading() {
       return this.$appUpdater?.isDownloading || false
