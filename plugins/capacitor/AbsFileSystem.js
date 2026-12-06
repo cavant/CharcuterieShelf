@@ -6,6 +6,14 @@ class AbsFileSystemWeb extends WebPlugin {
   }
 
   async selectFolder() { }
+
+  async getDownloadedStorageUsage() {
+    return { totalBytes: 0, itemCount: 0, items: [] }
+  }
+
+  async pruneOldDownloads() {
+    return { deletedCount: 0, bytesFreed: 0 }
+  }
 }
 
 const AbsFileSystem = registerPlugin('AbsFileSystem', {

@@ -129,6 +129,9 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
   private var metadataArtJob: Job? = null
 
   private var isAndroidAuto = false
+  private var loudnessEnhancer: android.media.audiofx.LoudnessEnhancer? = null
+  private var voiceBoostEnabled: Boolean = false
+  private var voiceBoostGainMb: Int = 600
 
   // The following are used for the shake detection
   private var isShakeSensorRegistered: Boolean = false
@@ -207,6 +210,12 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
 
     playerNotificationManager.setPlayer(null)
     mPlayer.release()
+    try {
+      loudnessEnhancer?.release()
+    } catch (t: Throwable) {
+      Log.w(tag, "Failed releasing LoudnessEnhancer: ${t.message}")
+    }
+    loudnessEnhancer = null
     castPlayer?.release()
     mediaSession.release()
     mediaProgressSyncer.reset()
@@ -1176,6 +1185,40 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
 
   fun getSkipSilence(): Boolean {
     return if (::mPlayer.isInitialized) mPlayer.skipSilenceEnabled else false
+  }
+
+  fun setVoiceBoost(enabled: Boolean, gainMb: Int = 600) {
+    voiceBoostEnabled = enabled
+    voiceBoostGainMb = gainMb.coerceIn(0, 900)
+    try {
+      if (!::mPlayer.isInitialized) return
+      val sessionId = mPlayer.audioSessionId
+      if (sessionId <= 0) {
+        loudnessEnhancer?.enabled = false
+        return
+      }
+      if (!enabled) {
+        loudnessEnhancer?.enabled = false
+        Log.d(tag, "Voice Boost disabled")
+        return
+      }
+      if (loudnessEnhancer == null) {
+        loudnessEnhancer = android.media.audiofx.LoudnessEnhancer(sessionId)
+      }
+      loudnessEnhancer?.setTargetGain(voiceBoostGainMb)
+      loudnessEnhancer?.enabled = true
+      Log.d(tag, "Voice Boost enabled (${voiceBoostGainMb}mB) on audioSessionId=$sessionId")
+    } catch (t: Throwable) {
+      Log.w(tag, "Voice Boost unavailable on this device: ${t.message}")
+      try {
+        loudnessEnhancer?.release()
+      } catch (_: Throwable) {}
+      loudnessEnhancer = null
+    }
+  }
+
+  fun getVoiceBoost(): Pair<Boolean, Int> {
+    return Pair(voiceBoostEnabled, voiceBoostGainMb)
   }
 
   fun closePlayback(calledOnError: Boolean? = false) {

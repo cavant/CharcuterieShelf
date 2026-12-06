@@ -330,6 +330,142 @@ class AbsFileSystem : Plugin() {
     }
   }
 
+  @PluginMethod
+  fun getDownloadedStorageUsage(call: PluginCall) {
+    try {
+      val items = DeviceManager.dbManager.getLocalLibraryItems()
+      var totalBytes = 0L
+      val itemsArr = JSArray()
+      for (item in items) {
+        var itemBytes = 0L
+        for (lf in item.localFiles) {
+          val file = File(lf.absolutePath)
+          val sz = if (file.exists()) file.length() else lf.size
+          itemBytes += sz
+        }
+        totalBytes += itemBytes
+        itemsArr.put(JSObject().apply {
+          put("id", item.id)
+          put("libraryItemId", item.libraryItemId)
+          put("mediaType", item.mediaType)
+          put("title", item.title)
+          put("bytes", itemBytes)
+          put("fileCount", item.localFiles.size)
+        })
+      }
+      call.resolve(JSObject().apply {
+        put("totalBytes", totalBytes)
+        put("itemCount", items.size)
+        put("items", itemsArr)
+      })
+    } catch (e: Exception) {
+      Log.e(tag, "getDownloadedStorageUsage error", e)
+      call.reject("Failed to calculate storage usage: ${e.message}")
+    }
+  }
+
+  @PluginMethod
+  fun pruneOldDownloads(call: PluginCall) {
+    try {
+      val maxEpisodesPerShow = call.getInt("maxEpisodesPerShow") ?: 0
+      val maxStorageBytes = call.getLong("maxStorageBytes") ?: 0L
+      val excludeActiveItemId = call.getString("excludeActiveItemId")
+
+      data class EpisodeRecord(
+        val localItem: com.audiobookshelf.app.data.LocalLibraryItem,
+        val episode: com.audiobookshelf.app.data.PodcastEpisode,
+        val localFile: com.audiobookshelf.app.data.LocalFile,
+        val sizeBytes: Long,
+        val timestamp: Long,
+        val isFinished: Boolean
+      )
+
+      val records = mutableListOf<EpisodeRecord>()
+      val podcastItems = DeviceManager.dbManager.getLocalLibraryItems("podcast")
+      for (item in podcastItems) {
+        val podcast = item.media as? com.audiobookshelf.app.data.Podcast ?: continue
+        val episodes = podcast.episodes ?: continue
+        for (ep in episodes) {
+          val trackLocalFileId = ep.audioTrack?.localFileId ?: continue
+          val lf = item.localFiles.find { it.id == trackLocalFileId } ?: continue
+          val f = File(lf.absolutePath)
+          val sz = if (f.exists()) f.length() else lf.size
+          val ts = if (f.exists()) f.lastModified() else (ep.publishedAt ?: 0L)
+          val prog = DeviceManager.dbManager.getLocalMediaProgress("${item.id}-${ep.id}")
+          records.add(EpisodeRecord(item, ep, lf, sz, ts, prog?.isFinished == true))
+        }
+      }
+
+      val toEvict = linkedSetOf<EpisodeRecord>()
+      fun isProtected(r: EpisodeRecord): Boolean {
+        if (excludeActiveItemId.isNullOrBlank()) return false
+        return r.episode.id == excludeActiveItemId ||
+          r.episode.serverEpisodeId == excludeActiveItemId ||
+          r.localItem.id == excludeActiveItemId ||
+          r.localItem.libraryItemId == excludeActiveItemId
+      }
+
+      if (maxEpisodesPerShow > 0) {
+        records.groupBy { it.localItem.id }.values.forEach { showEps ->
+          val sortedNewest = showEps.sortedByDescending { it.timestamp }
+          if (sortedNewest.size > maxEpisodesPerShow) {
+            val unprotectedOldest = sortedNewest.reversed().filter { !isProtected(it) }
+            val excess = sortedNewest.size - maxEpisodesPerShow
+            unprotectedOldest.take(excess).forEach { toEvict.add(it) }
+          }
+        }
+      }
+
+      if (maxStorageBytes > 0L) {
+        val surviving = records.filter { !toEvict.contains(it) }
+        var total = surviving.sumOf { it.sizeBytes }
+        if (total > maxStorageBytes) {
+          val order = surviving
+            .filter { !isProtected(it) }
+            .sortedWith(compareByDescending<EpisodeRecord> { it.isFinished }.thenBy { it.timestamp })
+          for (rec in order) {
+            if (total <= maxStorageBytes) break
+            toEvict.add(rec)
+            total -= rec.sizeBytes
+          }
+        }
+      }
+
+      var deletedCount = 0
+      var bytesFreed = 0L
+      val touchedItems = mutableSetOf<com.audiobookshelf.app.data.LocalLibraryItem>()
+
+      for (rec in toEvict) {
+        val file = File(rec.localFile.absolutePath)
+        val deleted = if (file.exists()) file.delete() else true
+        if (deleted) {
+          deletedCount++
+          bytesFreed += rec.sizeBytes
+          rec.localItem.media.removeAudioTrack(rec.localFile.id)
+          rec.localItem.removeLocalFile(rec.localFile.id)
+          (rec.localItem.media as? com.audiobookshelf.app.data.Podcast)?.episodes?.removeAll { it.id == rec.episode.id }
+          touchedItems.add(rec.localItem)
+        }
+      }
+
+      for (item in touchedItems) {
+        if (item.localFiles.isEmpty() || item.media.getAudioTracks().isEmpty()) {
+          DeviceManager.dbManager.removeLocalLibraryItem(item.id)
+        } else {
+          DeviceManager.dbManager.saveLocalLibraryItem(item)
+        }
+      }
+
+      call.resolve(JSObject().apply {
+        put("deletedCount", deletedCount)
+        put("bytesFreed", bytesFreed)
+      })
+    } catch (e: Exception) {
+      Log.e(tag, "pruneOldDownloads error", e)
+      call.reject("Failed to prune downloads: ${e.message}")
+    }
+  }
+
   private fun folderPickerString(key: String, defaultValue: String): String =
           mainActivity.getSharedPreferences(FOLDER_PICKER_PREFERENCES, Context.MODE_PRIVATE)
                   .getString(key, defaultValue) ?: defaultValue

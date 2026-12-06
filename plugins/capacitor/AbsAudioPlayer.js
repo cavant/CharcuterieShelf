@@ -170,6 +170,18 @@ class AbsAudioPlayerWeb extends WebPlugin {
   }
 
   // PluginMethod
+  setVoiceBoost({ enabled, gainMb = 600 }) {
+    this.voiceBoostEnabled = !!enabled
+    this.voiceBoostGainMb = Math.max(0, Math.min(900, Number(gainMb) || 600))
+    return { success: true, enabled: this.voiceBoostEnabled, gainMb: this.voiceBoostGainMb }
+  }
+
+  // PluginMethod
+  getVoiceBoost() {
+    return { enabled: !!this.voiceBoostEnabled, gainMb: this.voiceBoostGainMb || 600 }
+  }
+
+  // PluginMethod
   async getCurrentTime() {
     return {
       value: this.overallCurrentTime,

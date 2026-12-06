@@ -65,6 +65,18 @@
           <ui-toggle-switch v-model="skipSilence" />
         </div>
 
+        <!-- Voice Boost (Native Android LoudnessEnhancer) -->
+        <div class="bg-primary/40 rounded-xl p-4 border border-border/50 flex items-center justify-between">
+          <div class="flex-1 pr-4">
+            <div class="flex items-center space-x-2 mb-1">
+              <span class="material-symbols text-fg text-lg">record_voice_over</span>
+              <p class="text-sm font-semibold text-fg">Voice Boost</p>
+            </div>
+            <p class="text-xs text-fg-muted">Boost spoken voice clarity for quieter podcasts (+6 dB loudness enhancement).</p>
+          </div>
+          <ui-toggle-switch v-model="voiceBoost" />
+        </div>
+
         <!-- Auto-Delete Played Episodes -->
         <div class="bg-primary/40 rounded-xl p-4 border border-border/50 flex items-center justify-between">
           <div class="flex-1 pr-4">
@@ -188,6 +200,7 @@ export default {
       skipLast: 0,
       skipSilence: false,
       autoDelete: true,
+      voiceBoost: false,
       customSpeed: null,
       autoDownloadNew: false,
       notifyNewEpisodes: true,
@@ -245,6 +258,7 @@ export default {
         this.skipFirst = saved.skipFirst || 0
         this.skipLast = saved.skipLast || 0
         this.skipSilence = !!saved.skipSilence
+        this.voiceBoost = !!saved.voiceBoost
         this.autoDelete = saved.autoDelete !== undefined ? !!saved.autoDelete : true
         this.customSpeed = saved.customSpeed || null
         this.autoDownloadNew = saved.autoDownloadNew !== undefined ? !!saved.autoDownloadNew : globalAuto.autoDownloadNew
@@ -255,6 +269,7 @@ export default {
         this.skipFirst = 0
         this.skipLast = 0
         this.skipSilence = false
+        this.voiceBoost = false
         this.autoDelete = true
         this.customSpeed = null
         this.autoDownloadNew = globalAuto.autoDownloadNew
@@ -268,6 +283,7 @@ export default {
         skipFirst: this.skipFirst,
         skipLast: this.skipLast,
         skipSilence: this.skipSilence,
+        voiceBoost: this.voiceBoost,
         autoDelete: this.autoDelete,
         customSpeed: this.customSpeed,
         autoDownloadNew: this.autoDownloadNew,
@@ -279,12 +295,19 @@ export default {
         await this.$localStore.setPodcastSettings(this.libraryItemId, settings)
       }
 
-      // If this podcast is currently playing, immediately apply skipSilence
+      // If this podcast is currently playing, immediately apply skipSilence & voiceBoost
       if (AbsAudioPlayer?.setSkipSilence) {
         try {
           await AbsAudioPlayer.setSkipSilence({ enabled: this.skipSilence })
         } catch (e) {
           console.warn('Failed to apply skipSilence to active player', e)
+        }
+      }
+      if (AbsAudioPlayer?.setVoiceBoost) {
+        try {
+          await AbsAudioPlayer.setVoiceBoost({ enabled: this.voiceBoost, gainMb: 600 })
+        } catch (e) {
+          console.warn('Failed to apply voiceBoost to active player', e)
         }
       }
 

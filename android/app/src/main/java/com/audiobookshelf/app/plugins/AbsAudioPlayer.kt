@@ -525,6 +525,29 @@ class AbsAudioPlayer : Plugin() {
   }
 
   @PluginMethod
+  fun setVoiceBoost(call: PluginCall) {
+    val enabled = call.getBoolean("enabled", false) ?: false
+    val gainMb = (call.getInt("gainMb") ?: 600).coerceIn(0, 900)
+    Handler(Looper.getMainLooper()).post {
+      playerNotificationService.setVoiceBoost(enabled, gainMb)
+      val ret = JSObject()
+      ret.put("success", true)
+      ret.put("enabled", enabled)
+      ret.put("gainMb", gainMb)
+      call.resolve(ret)
+    }
+  }
+
+  @PluginMethod
+  fun getVoiceBoost(call: PluginCall) {
+    val (enabled, gainMb) = playerNotificationService.getVoiceBoost()
+    val ret = JSObject()
+    ret.put("enabled", enabled)
+    ret.put("gainMb", gainMb)
+    call.resolve(ret)
+  }
+
+  @PluginMethod
   fun getSleepTimerTime(call: PluginCall) {
     val time = playerNotificationService.sleepTimerManager.getSleepTimerTime()
     val ret = JSObject()

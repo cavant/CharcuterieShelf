@@ -986,8 +986,11 @@ export default {
 
       if (this.isPodcast) {
         this.applyPodcastSettings()
-      } else if (hadPodcastCustomSpeed) {
-        this.restoreGlobalPlaybackSpeed()
+      } else {
+        if (hadPodcastCustomSpeed) {
+          this.restoreGlobalPlaybackSpeed()
+        }
+        AbsAudioPlayer?.setVoiceBoost?.({ enabled: false, gainMb: 0 }).catch(() => {})
       }
     },
     tryApplyPendingIntroSkip() {
@@ -1029,13 +1032,16 @@ export default {
         this.restoreGlobalPlaybackSpeed()
       }
 
-      // Apply silence skipping if enabled
+      // Apply silence skipping & voice boost if configured
       if (settings.skipSilence !== undefined && AbsAudioPlayer?.setSkipSilence) {
         try {
           await AbsAudioPlayer.setSkipSilence({ enabled: settings.skipSilence })
         } catch (e) {
           console.warn('Failed to set skipSilence', e)
         }
+      }
+      if (AbsAudioPlayer?.setVoiceBoost) {
+        AbsAudioPlayer.setVoiceBoost({ enabled: !!settings.voiceBoost, gainMb: 600 }).catch(() => {})
       }
 
       // Apply Intro Skip (Skip First)
@@ -1056,6 +1062,9 @@ export default {
       }
       if (settings.skipSilence !== undefined && AbsAudioPlayer?.setSkipSilence) {
         AbsAudioPlayer.setSkipSilence({ enabled: settings.skipSilence }).catch(() => {})
+      }
+      if (AbsAudioPlayer?.setVoiceBoost) {
+        AbsAudioPlayer.setVoiceBoost({ enabled: !!settings.voiceBoost, gainMb: 600 }).catch(() => {})
       }
     },
     onPlaybackClosed() {
