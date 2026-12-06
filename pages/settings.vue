@@ -566,6 +566,8 @@
 import { Dialog } from '@capacitor/dialog'
 import { AbsPodcastSync, AbsFileSystem } from '@/plugins/capacitor'
 import { Browser } from '@capacitor/browser'
+import { Capacitor } from '@capacitor/core'
+import { FileSharer } from '@webnativellc/capacitor-filesharer'
 import jumpLabelMixin from '@/mixins/jumpLabel'
 
 export default {
@@ -1398,7 +1400,25 @@ export default {
         console.warn('[Settings] Failed applying native equalizer', err)
       }
     },
-    triggerTextDownload(filename, content, mimeType) {
+    async triggerTextDownload(filename, content, mimeType) {
+      if (Capacitor.isNativePlatform()) {
+        const base64Data =
+          typeof Buffer !== 'undefined'
+            ? Buffer.from(String(content), 'utf8').toString('base64')
+            : btoa(unescape(encodeURIComponent(String(content))))
+        try {
+          await FileSharer.share({
+            filename,
+            contentType: mimeType.split(';')[0],
+            base64Data
+          })
+          return true
+        } catch (err) {
+          if (err?.message === 'USER_CANCELLED') return false
+          throw err
+        }
+      }
+
       const blob = new Blob([content], { type: mimeType })
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
@@ -1408,6 +1428,7 @@ export default {
       a.click()
       document.body.removeChild(a)
       setTimeout(() => URL.revokeObjectURL(url), 1000)
+      return true
     },
     async exportSubscriptionsOpml() {
       await this.$hapticsImpact()
@@ -1426,8 +1447,8 @@ export default {
         const subs = userId && serverAddress ? await this.$localStore.getUserPodcastSubscriptions(userId, serverAddress) : null
         const itemsToExport = Array.isArray(subs) && subs.length ? allItems.filter((it) => subs.includes(it.id)) : allItems
         const xml = generateOpmlXml(itemsToExport)
-        this.triggerTextDownload('charcuterieshelf-podcasts.opml', xml, 'text/xml;charset=utf-8')
-        this.$toast.success(`Exported ${itemsToExport.length} podcast(s) to OPML`)
+        const shared = await this.triggerTextDownload('charcuterieshelf-podcasts.opml', xml, 'text/xml;charset=utf-8')
+        if (shared) this.$toast.success(`Exported ${itemsToExport.length} podcast(s) to OPML`)
       } catch (err) {
         this.$toast.error('OPML export failed: ' + (err?.message || err))
       }
@@ -1452,8 +1473,8 @@ export default {
           },
           { appVersion: this.currentAppVersion }
         )
-        this.triggerTextDownload('charcuterieshelf-settings-backup.json', JSON.stringify(payload, null, 2), 'application/json')
-        this.$toast.success('Settings backup exported (zero secrets included)')
+        const shared = await this.triggerTextDownload('charcuterieshelf-settings-backup.json', JSON.stringify(payload, null, 2), 'application/json')
+        if (shared) this.$toast.success('Settings backup exported (zero secrets included)')
       } catch (err) {
         this.$toast.error('Backup export failed: ' + (err?.message || err))
       }

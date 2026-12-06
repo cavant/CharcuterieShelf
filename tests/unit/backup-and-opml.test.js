@@ -63,5 +63,13 @@ test('parseSettingsBackupPayload validates schema and round-trips safely', () =>
   assert.throws(() => parseSettingsBackupPayload('{"schema":"other"}'), /Unrecognized backup schema/)
 })
 
+test('pages/settings.vue routes native Android/iOS exports through Capacitor FileSharer', () => {
+  const fs = require('fs')
+  const path = require('path')
+  const src = fs.readFileSync(path.join(__dirname, '../../pages/settings.vue'), 'utf8')
+  assert.ok(src.includes("from '@webnativellc/capacitor-filesharer'"), 'Missing FileSharer import in settings.vue')
+  assert.ok(src.includes('Capacitor.isNativePlatform()') && src.includes('FileSharer.share('), 'triggerTextDownload must use FileSharer.share on native platforms')
+})
+
 console.log(`OPML & Backup Tests: ${passed} passed, ${failed} failed`)
 if (failed > 0) process.exit(1)
