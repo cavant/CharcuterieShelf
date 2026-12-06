@@ -12,9 +12,11 @@ const GITHUB_RELEASES_API = 'https://api.github.com/repos/cavant/CharcuterieShel
 
 export default (context, inject) => {
   const { app, $config } = context
+  const inferDefaultChannel = (ver) => (String(ver || '').includes('-') ? 'beta' : 'stable')
+
   const state = Vue.observable({
-    currentVersion: $config?.version || app?.$config?.version || pkg.version || '0.14.19-beta',
-    channel: 'stable',
+    currentVersion: $config?.version || app?.$config?.version || pkg.version || '0.14.21-beta',
+    channel: inferDefaultChannel($config?.version || app?.$config?.version || pkg.version || '0.14.21-beta'),
     useShizuku: false,
     shizukuStatus: {
       installed: false,
@@ -23,6 +25,7 @@ export default (context, inject) => {
       available: false
     },
     isChecking: false,
+    lastCheckedAt: 0,
     updateAvailable: false,
     latestRelease: null,
     downloadProgress: 0,
@@ -36,7 +39,7 @@ export default (context, inject) => {
     try {
       const store = getLocalStore()
       if (store?.getUpdateChannel) {
-        state.channel = await store.getUpdateChannel()
+        state.channel = await store.getUpdateChannel(inferDefaultChannel(state.currentVersion))
       }
       if (store?.getUseShizukuUpdater) {
         state.useShizuku = await store.getUseShizukuUpdater()
@@ -135,6 +138,9 @@ export default (context, inject) => {
     get isChecking() {
       return state.isChecking
     },
+    get lastCheckedAt() {
+      return state.lastCheckedAt
+    },
     get isDownloading() {
       return state.isDownloading
     },
@@ -213,8 +219,13 @@ export default (context, inject) => {
         const channel = await syncChannelPreference()
         console.log(`[AppUpdater] Checking for updates (channel=${channel}, current=${state.currentVersion})...`)
 
+        state.lastCheckedAt = Date.now()
         // 1. Primary: GitHub Pages manifest (avoids unauthenticated GitHub API rate limits)
         let candidate = await fetchPagesManifest(channel)
+        // If Pages manifest is stale (<= currentVersion), also verify against GitHub Releases API
+        if (candidate && !isNewerVersion(state.currentVersion, candidate.tagName)) {
+          candidate = null
+        }
 
         // 2. Fallback: GitHub Releases API
         if (!candidate) {

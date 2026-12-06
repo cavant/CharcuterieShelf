@@ -44,6 +44,7 @@ export default {
         }
         if (newVal) {
           console.log(`[default] network connected changed ${oldVal} -> ${newVal}`)
+          this.maybeCheckForUpdates(10 * 60 * 1000)
           if (!this.user) {
             this.attemptConnection()
           } else if (!this.currentLibraryId) {
@@ -395,12 +396,21 @@ export default {
         }
         if (document.visibilityState === 'visible') {
           this.$eventBus.$emit('device-focus-update', true)
+          this.maybeCheckForUpdates(2 * 60 * 60 * 1000)
         }
       } else {
         console.log('⛔️ [default] device visibility: does NOT have focus')
         this.timeLostFocus = Date.now()
         this.$eventBus.$emit('device-focus-update', false)
       }
+    },
+    maybeCheckForUpdates(minIntervalMs = 2 * 60 * 60 * 1000) {
+      if (!this.$appUpdater || !this.networkConnected) return
+      const lastCheckedAt = this.$appUpdater.lastCheckedAt || 0
+      if (lastCheckedAt > 0 && Date.now() - lastCheckedAt < minIntervalMs) return
+      this.$appUpdater.checkForUpdate(false).catch((e) => {
+        console.log('[default] Background update check ignored:', e?.message)
+      })
     },
     changeLanguage(code) {
       console.log('Changed lang', code)
@@ -452,11 +462,7 @@ export default {
       this.$eventBus.$emit('abs-ui-ready')
 
       setTimeout(() => {
-        if (this.$appUpdater && this.networkConnected) {
-          this.$appUpdater.checkForUpdate().catch((e) => {
-            console.log('[default] Background update check ignored:', e?.message)
-          })
-        }
+        this.maybeCheckForUpdates(0)
       }, 5000)
     }
   },

@@ -356,6 +356,11 @@ export default {
         this.show = true
       }
     })
+
+    if (this.$appUpdater?.updateAvailable && this.$appUpdater?.latestRelease && !this.dismissedForSession) {
+      this.releaseData = this.$appUpdater.latestRelease
+      this.show = true
+    }
   },
   beforeDestroy() {
     this.$eventBus.$off('open-app-update-modal')

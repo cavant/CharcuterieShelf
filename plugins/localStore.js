@@ -613,13 +613,15 @@ export class LocalStorage {
   }
 
   // ── In-App Updater Channel Preference ──────────────────────────────────
-  async getUpdateChannel() {
+  async getUpdateChannel(fallback = 'stable') {
+    const defaultChannel = fallback === 'beta' ? 'beta' : 'stable'
     try {
       const obj = (await this.preferences.get({ key: 'updateChannel' })) || {}
-      return obj.value === 'beta' ? 'beta' : 'stable'
+      if (obj.value === 'beta' || obj.value === 'stable') return obj.value
+      return defaultChannel
     } catch (error) {
       console.error('[LocalStorage] Failed to get update channel', error)
-      return 'stable'
+      return defaultChannel
     }
   }
 
