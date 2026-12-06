@@ -34,11 +34,32 @@ describe('Application ID, Branding & Native Manifest Integrity', () => {
   });
 
   test('Android build.gradle targets Android API 36 (Android 16)', () => {
+    const varsGradle = fs.readFileSync(path.resolve('android/variables.gradle'), 'utf8');
     assert.ok(
       buildGradle.includes('targetSdkVersion rootProject.ext.targetSdkVersion') ||
       buildGradle.includes('targetSdkVersion 36'),
       'targetSdkVersion must resolve to 36'
     );
+    assert.ok(/compileSdkVersion\s*=\s*36\b/.test(varsGradle), 'android/variables.gradle compileSdkVersion must be 36');
+    assert.ok(/targetSdkVersion\s*=\s*36\b/.test(varsGradle), 'android/variables.gradle targetSdkVersion must be 36');
+    assert.ok(buildGradle.includes('com.squareup.okhttp3:okhttp:4.12.0'), 'build.gradle must use okhttp 4.12.0');
+  });
+
+  test('Android native lifecycle, widget, coroutines, and notification channel are modernized', () => {
+    const mainActivity = fs.readFileSync(path.resolve('android/app/src/main/java/com/audiobookshelf/app/MainActivity.kt'), 'utf8');
+    const widgetKt = fs.readFileSync(path.resolve('android/app/src/main/java/com/audiobookshelf/app/MediaPlayerWidget.kt'), 'utf8');
+    const widgetXml = fs.readFileSync(path.resolve('android/app/src/main/res/layout/media_player_widget.xml'), 'utf8');
+    const absDb = fs.readFileSync(path.resolve('android/app/src/main/java/com/audiobookshelf/app/plugins/AbsDatabase.kt'), 'utf8');
+    const playerSvc = fs.readFileSync(path.resolve('android/app/src/main/java/com/audiobookshelf/app/player/PlayerNotificationService.kt'), 'utf8');
+
+    assert.ok(!mainActivity.includes('outState.clear()'), 'MainActivity.onSaveInstanceState must not blindly clear outState');
+    assert.ok(mainActivity.includes('WindowInsets.Type.ime()'), 'MainActivity must include IME window insets');
+    assert.ok(!widgetKt.includes('System.currentTimeMillis().toInt()'), 'MediaPlayerWidget must use stable PendingIntent request codes');
+    assert.ok(widgetKt.includes('updateAppWidget(') && !/override fun onUpdate\([^)]*\)\s*\{\s*Log\.d\([^)]*\)\s*\}/.test(widgetKt), 'MediaPlayerWidget.onUpdate must render widget state');
+    assert.ok(widgetXml.includes('android:layout_width="48dp"'), 'MediaPlayerWidget buttons must have >=48dp touch targets');
+    assert.ok(!absDb.includes('GlobalScope'), 'AbsDatabase must use lifecycle-managed CoroutineScope instead of GlobalScope');
+    assert.ok(absDb.includes('handleOnDestroy'), 'AbsDatabase must cancel its CoroutineScope in handleOnDestroy');
+    assert.ok(playerSvc.includes('CharcuterieShelf Playback'), 'PlayerNotificationService channelName must be CharcuterieShelf Playback');
   });
 
   test('Package version and Android build.gradle versionName are strictly in sync', () => {

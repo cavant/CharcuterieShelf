@@ -27,7 +27,24 @@ import com.bumptech.glide.request.transition.Transition
 class MediaPlayerWidget : AppWidgetProvider() {
   val tag = "MediaPlayerWidget"
   override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
-    Log.d(tag, "onUpdate $appWidgetIds")
+    try {
+      Log.d(tag, "onUpdate ${appWidgetIds.joinToString(",")}")
+      DbManager.initialize(context)
+      DeviceManager.initializeWidgetUpdater(context)
+      val lastSession = DeviceManager.deviceData.lastPlaybackSession
+      for (widgetId in appWidgetIds) {
+        updateAppWidget(
+          context,
+          appWidgetManager,
+          widgetId,
+          lastSession,
+          false,
+          com.audiobookshelf.app.player.PlayerNotificationService.isClosed
+        )
+      }
+    } catch (t: Throwable) {
+      Log.e(tag, "Error in MediaPlayerWidget.onUpdate: ${t.message}", t)
+    }
   }
 
   override fun onEnabled(context: Context) {
@@ -63,7 +80,7 @@ internal fun updateAppWidget(context: Context, appWidgetManager: AppWidgetManage
     wholeWidgetClickI.flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NEW_TASK
     val wholeWidgetClickPI = PendingIntent.getActivity(
       context,
-      System.currentTimeMillis().toInt(),
+      1000 + appWidgetId,
       wholeWidgetClickI,
       PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     )
@@ -89,10 +106,10 @@ internal fun updateAppWidget(context: Context, appWidgetManager: AppWidgetManage
       }
     }
 
-    val artist = playbackSession?.displayAuthor ?: "Unknown"
+    val artist = playbackSession?.displayAuthor ?: "Tap to open library"
     views.setTextViewText(R.id.widgetArtistText, artist)
 
-    val title = playbackSession?.displayTitle ?: "Unknown"
+    val title = playbackSession?.displayTitle ?: "CharcuterieShelf"
     views.setTextViewText(R.id.widgetMediaTitle, title)
 
     val options = RequestOptions()

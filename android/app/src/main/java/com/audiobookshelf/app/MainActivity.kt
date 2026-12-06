@@ -65,8 +65,8 @@ class MainActivity : BridgeActivity() {
       webView?.setOnApplyWindowInsetsListener { v, insets ->
         try {
           val (left, top, right, bottom) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val sysInsets = insets.getInsets(WindowInsets.Type.systemBars())
-            Log.d(tag, "safe sysInsets: $sysInsets")
+            val sysInsets = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime())
+            Log.d(tag, "safe sysInsets+ime: $sysInsets")
             arrayOf(sysInsets.left, sysInsets.top, sysInsets.right, sysInsets.bottom)
           } else {
             arrayOf(
@@ -238,7 +238,6 @@ class MainActivity : BridgeActivity() {
       Log.e(tag, "Error saving storageHelper state", t)
     }
     super.onSaveInstanceState(outState)
-    outState.clear()
   }
 
   override fun onRestoreInstanceState(savedInstanceState: Bundle) {

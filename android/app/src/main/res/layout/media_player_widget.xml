@@ -62,27 +62,27 @@
 
       <ImageView
         android:id="@+id/widgetRewindButton"
-        android:layout_width="32dp"
-        android:layout_height="32dp"
-        android:padding="4dp"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:padding="10dp"
         android:src="@drawable/exo_icon_rewind"
         android:contentDescription="Rewind" />
 
       <ImageView
         android:id="@+id/widgetPlayPauseButton"
-        android:layout_width="36dp"
-        android:layout_height="36dp"
-        android:layout_marginStart="12dp"
-        android:layout_marginEnd="12dp"
-        android:padding="4dp"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:layout_marginStart="4dp"
+        android:layout_marginEnd="4dp"
+        android:padding="8dp"
         android:src="@drawable/ic_media_play_dark"
         android:contentDescription="Play/Pause" />
 
       <ImageView
         android:id="@+id/widgetFastForwardButton"
-        android:layout_width="32dp"
-        android:layout_height="32dp"
-        android:padding="4dp"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:padding="10dp"
         android:src="@drawable/exo_icon_fastforward"
         android:contentDescription="Fast Forward" />
     </LinearLayout>

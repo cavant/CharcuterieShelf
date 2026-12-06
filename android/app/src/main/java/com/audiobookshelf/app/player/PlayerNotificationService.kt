@@ -120,7 +120,7 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
 
   private var notificationId = 10
   private var channelId = "audiobookshelf_channel"
-  private var channelName = "Audiobookshelf Channel"
+  private var channelName = "CharcuterieShelf Playback"
 
   var currentPlaybackSession: PlaybackSession? = null
   private var initialPlaybackRate: Float? = null
@@ -219,8 +219,16 @@ class PlayerNotificationService : MediaBrowserServiceCompat() {
   override fun onTaskRemoved(rootIntent: Intent?) {
     super.onTaskRemoved(rootIntent)
     Log.d(tag, "onTaskRemoved")
-
-    stopSelf()
+    try {
+      if (::mediaProgressSyncer.isInitialized && mediaProgressSyncer.currentPlaybackSession != null) {
+        mediaProgressSyncer.pause {}
+      }
+    } catch (t: Throwable) {
+      Log.w(tag, "onTaskRemoved progress flush failed: ${t.message}")
+    }
+    if (!::currentPlayer.isInitialized || !currentPlayer.isPlaying) {
+      stopSelf()
+    }
   }
 
   override fun onCreate() {
