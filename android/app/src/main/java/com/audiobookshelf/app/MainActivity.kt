@@ -19,6 +19,7 @@ import com.anggrayudi.storage.SimpleStorage
 import com.anggrayudi.storage.SimpleStorageHelper
 import com.audiobookshelf.app.managers.DbManager
 import com.audiobookshelf.app.player.PlayerNotificationService
+import com.audiobookshelf.app.plugins.AbsAdRemover
 import com.audiobookshelf.app.plugins.AbsAppUpdater
 import com.audiobookshelf.app.plugins.AbsAudioPlayer
 import com.audiobookshelf.app.plugins.AbsDatabase
@@ -56,6 +57,7 @@ class MainActivity : BridgeActivity() {
     registerPlugin(AbsThemePlugin::class.java)
     registerPlugin(AbsAppUpdater::class.java)
     registerPlugin(AbsPodcastSync::class.java)
+    registerPlugin(AbsAdRemover::class.java)
 
     super.onCreate(savedInstanceState)
     Log.d(tag, "onCreate")

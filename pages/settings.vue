@@ -322,6 +322,62 @@
       </div>
     </div>
 
+    <!-- Podcast Ad Removal & Smart Storage -->
+    <p class="uppercase text-xs font-semibold text-fg-muted mb-3 mt-10">Podcast Ad Removal & Smart Storage</p>
+    <div class="rounded-2xl bg-primary/30 border border-border/40 p-5 mb-8 shadow-sm space-y-4">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 class="text-sm font-bold text-fg leading-tight">Downloaded Storage</h3>
+          <p class="text-xs text-fg-muted">Used: <span class="font-mono text-fg font-semibold">{{ downloadedStoragePretty }}</span></p>
+        </div>
+        <button
+          type="button"
+          class="min-h-[44px] px-3.5 py-2 rounded-xl bg-secondary text-fg font-semibold text-xs hover:bg-bg-hover active:scale-95 transition-transform"
+          @click="runSmartStorageCleanup"
+        >
+          Clean Up Now
+        </button>
+      </div>
+
+      <div class="border-t border-border/40 pt-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <div class="pr-3">
+            <p class="text-sm font-semibold text-fg">Auto-Skip Saved Ad Segments</p>
+            <p class="text-xs text-fg-muted">Automatically jump past saved ad breaks during playback or strip them losslessly from downloaded MP3/M4A files via the scissor button on each downloaded episode.</p>
+          </div>
+          <ui-toggle-switch v-model="adRemovalSettings.autoSkipAds" @input="saveAdRemovalSettings" />
+        </div>
+
+        <div class="space-y-2 pt-1">
+          <p class="text-2xs font-semibold uppercase text-fg-muted">Optional BYO AI / Self-Hosted Ad Detector Endpoint</p>
+          <input
+            v-model="adRemovalSettings.endpointUrl"
+            type="url"
+            placeholder="https://your-podly-or-llm-endpoint/detect"
+            class="w-full px-3 py-2.5 rounded-xl bg-bg border border-border text-xs text-fg font-mono"
+          />
+          <div class="flex items-center gap-2">
+            <input
+              v-model="adRemovalSettings.model"
+              type="text"
+              placeholder="Model (e.g. gpt-4o-mini)"
+              class="flex-1 px-3 py-2 rounded-xl bg-bg border border-border text-xs text-fg"
+            />
+            <button
+              type="button"
+              class="min-h-[44px] px-4 py-2 rounded-xl bg-accent text-on-accent font-bold text-xs hover:brightness-105 active:scale-95 transition-transform"
+              @click="saveAdRemovalSettings"
+            >
+              Save
+            </button>
+          </div>
+          <p class="text-2xs text-fg-muted">
+            Offline chapter & show-notes detection requires no endpoint. Custom endpoints are called directly from your device and never receive your Audiobookshelf server token.
+          </p>
+        </div>
+      </div>
+    </div>
+
     <!-- Support CharcuterieShelf -->
     <p class="uppercase text-xs font-semibold text-fg-muted mb-3 mt-10">Support & Community</p>
     <div class="rounded-2xl bg-amber-500/10 border border-amber-500/20 p-5 mb-8 shadow-sm">
@@ -411,7 +467,7 @@
 
 <script>
 import { Dialog } from '@capacitor/dialog'
-import { AbsPodcastSync } from '@/plugins/capacitor'
+import { AbsPodcastSync, AbsFileSystem } from '@/plugins/capacitor'
 import { Browser } from '@capacitor/browser'
 import jumpLabelMixin from '@/mixins/jumpLabel'
 
@@ -474,6 +530,16 @@ export default {
         { name: 'Lime', value: '132 204 22', hex: '#84cc16' }
       ],
       lockCurrentOrientation: false,
+      downloadedStorageBytes: 0,
+      adRemovalSettings: {
+        autoSkipAds: true,
+        autoStripOnDownload: false,
+        includeIntroOutro: false,
+        detectorMode: 'custom',
+        endpointUrl: '',
+        apiKey: '',
+        model: 'gpt-4o-mini'
+      },
       settingInfo: {
         autoDeletePlayedPodcasts: {
           name: 'Auto-Delete Played Podcasts',
@@ -619,6 +685,9 @@ export default {
     },
     updateChannel() {
       return this.$appUpdater?.channel || 'stable'
+    },
+    downloadedStoragePretty() {
+      return this.$bytesPretty ? this.$bytesPretty(this.downloadedStorageBytes || 0) : `${Math.round((this.downloadedStorageBytes || 0) / (1024 * 1024))} MB`
     },
     // This is flipped because alt view was the default until v0.9.61-beta
     enableBookshelfView: {
@@ -1092,10 +1161,44 @@ export default {
       this.settings.androidAutoBrowseLimitForGrouping = deviceSettings.androidAutoBrowseLimitForGrouping
       this.settings.androidAutoBrowseSeriesSequenceOrder = deviceSettings.androidAutoBrowseSeriesSequenceOrder || 'ASC'
     },
+    async saveAdRemovalSettings() {
+      await this.$hapticsImpact()
+      await this.$localStore?.setAdRemovalSettings?.({ ...this.adRemovalSettings })
+      this.$toast.success('Ad removal settings saved')
+    },
+    async runSmartStorageCleanup() {
+      await this.$hapticsImpact()
+      try {
+        const activeSession = this.$store.state.currentPlaybackSession
+        const excludeActiveItemId = activeSession?.episodeId || activeSession?.libraryItemId || null
+        const res = await AbsFileSystem.pruneOldDownloads({
+          maxEpisodesPerShow: 10,
+          maxStorageBytes: 2 * 1024 * 1024 * 1024,
+          excludeActiveItemId
+        })
+        await this.refreshStorageUsage()
+        if (res?.deletedCount > 0) {
+          this.$toast.success(`Cleaned ${res.deletedCount} episode(s) (${this.$bytesPretty ? this.$bytesPretty(res.bytesFreed || 0) : `${res.bytesFreed} B`} freed)`)
+        } else {
+          this.$toast.info('Downloaded storage is already within limits')
+        }
+      } catch (e) {
+        this.$toast.error('Storage cleanup failed: ' + (e?.message || e))
+      }
+    },
+    async refreshStorageUsage() {
+      try {
+        const usage = await AbsFileSystem?.getDownloadedStorageUsage?.()
+        this.downloadedStorageBytes = Number(usage?.totalBytes) || 0
+      } catch (_) {}
+    },
     async init() {
       this.loading = true
       this.theme = (await this.$localStore.getTheme()) || 'dark'
       this.customAccent = (await this.$localStore.getCustomAccent()) || ''
+      const savedAd = await this.$localStore?.getAdRemovalSettings?.()
+      if (savedAd) this.adRemovalSettings = { ...this.adRemovalSettings, ...savedAd }
+      this.refreshStorageUsage()
       this.deviceData = await this.$db.getDeviceData()
       this.$store.commit('setDeviceData', this.deviceData)
       this.setDeviceSettings()

@@ -660,6 +660,73 @@ export class LocalStorage {
       console.error('[LocalStorage] Failed to set playback queue', error)
     }
   }
+
+  // ── Podcast Episode Ad Removal & Auto-Skip Rules ───────────────────────
+  async getAdRemovalSettings() {
+    const defaults = {
+      autoSkipAds: true,
+      autoStripOnDownload: false,
+      includeIntroOutro: false,
+      detectorMode: 'custom',
+      endpointUrl: '',
+      apiKey: '',
+      model: 'gpt-4o-mini'
+    }
+    try {
+      const obj = (await this.preferences.get({ key: 'podcastAdRemovalSettings' })) || {}
+      return obj.value ? { ...defaults, ...JSON.parse(obj.value) } : defaults
+    } catch (error) {
+      console.error('[LocalStorage] Failed to get ad removal settings', error)
+      return defaults
+    }
+  }
+
+  async setAdRemovalSettings(settings = {}) {
+    try {
+      await this.preferences.set({ key: 'podcastAdRemovalSettings', value: JSON.stringify(settings) })
+    } catch (error) {
+      console.error('[LocalStorage] Failed to set ad removal settings', error)
+    }
+  }
+
+  async getEpisodeAdSegments(episodeKey) {
+    if (!episodeKey) return []
+    try {
+      const obj = (await this.preferences.get({ key: `adSegments_${episodeKey}` })) || {}
+      const parsed = obj.value ? JSON.parse(obj.value) : []
+      return Array.isArray(parsed) ? parsed : []
+    } catch (error) {
+      return []
+    }
+  }
+
+  async setEpisodeAdSegments(episodeKey, segments = []) {
+    if (!episodeKey) return
+    try {
+      await this.preferences.set({ key: `adSegments_${episodeKey}`, value: JSON.stringify(Array.isArray(segments) ? segments : []) })
+    } catch (error) {
+      console.error('[LocalStorage] Failed to save episode ad segments', error)
+    }
+  }
+
+  async getEpisodeAdsStrippedInfo(episodeKey) {
+    if (!episodeKey) return null
+    try {
+      const obj = (await this.preferences.get({ key: `adsStripped_${episodeKey}` })) || {}
+      return obj.value ? JSON.parse(obj.value) : null
+    } catch (error) {
+      return null
+    }
+  }
+
+  async setEpisodeAdsStrippedInfo(episodeKey, info) {
+    if (!episodeKey) return
+    try {
+      await this.preferences.set({ key: `adsStripped_${episodeKey}`, value: JSON.stringify(info || null) })
+    } catch (error) {
+      console.error('[LocalStorage] Failed to save ads stripped metadata', error)
+    }
+  }
 }
 
 export default ({ app, store }, inject) => {

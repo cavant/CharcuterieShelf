@@ -177,6 +177,8 @@ export default {
       introSkippedSessionId: null,
       outroSkippedSessionId: null,
       pendingIntroSkipSeconds: 0,
+      currentAdSegments: [],
+      skippedAdSegmentKeys: {},
       showFullscreen: false,
       totalDuration: 0,
       currentPlaybackRate: 1,
@@ -627,6 +629,18 @@ export default {
       }
 
       if (this.isPodcast && this.isPlaying && !this.isEnded && this.playbackSession) {
+        if (this.currentAdSegments && this.currentAdSegments.length) {
+          for (const seg of this.currentAdSegments) {
+            const segKey = `${this.playbackSession.id}_${seg.start}_${seg.end}`
+            if (!this.skippedAdSegmentKeys[segKey] && this.currentTime >= seg.start && this.currentTime < seg.end - 0.5) {
+              this.skippedAdSegmentKeys[segKey] = true
+              const skippedSec = Math.round(seg.end - seg.start)
+              this.$toast?.info?.(`Skipped ad (${skippedSec}s)`)
+              this.seek(seg.end)
+              break
+            }
+          }
+        }
         const skipLast = Number(this.currentPodcastSettings?.skipLast) || 0
         if (shouldTriggerOutroSkip(this.currentTime, this.totalDuration, skipLast, this.outroSkippedSessionId === this.playbackSession.id)) {
           this.outroSkippedSessionId = this.playbackSession.id
@@ -1020,6 +1034,20 @@ export default {
       if (!this.playbackSession || (sessionId && this.playbackSession.id !== sessionId)) return
 
       this.currentPodcastSettings = settings
+      this.currentAdSegments = []
+      this.skippedAdSegmentKeys = {}
+      const epId = this.playbackSession?.episodeId
+      if (epId && this.$localStore?.getEpisodeAdSegments) {
+        const localLid = this.playbackSession?.localLibraryItem?.id
+        const keys = [localLid ? `${localLid}_${epId}` : null, `${lid}_${epId}`].filter(Boolean)
+        for (const key of keys) {
+          const segs = await this.$localStore.getEpisodeAdSegments(key)
+          if (Array.isArray(segs) && segs.length) {
+            this.currentAdSegments = segs
+            break
+          }
+        }
+      }
       if (!settings) {
         this.restoreGlobalPlaybackSpeed()
         return

@@ -12,6 +12,7 @@
     <modals-podcast-opml-import-modal />
     <modals-app-update-modal />
     <modals-playback-queue-modal />
+    <modals-ad-remover-modal />
     <app-side-drawer :key="currentLang" />
     <readers-reader />
   </div>

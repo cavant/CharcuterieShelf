@@ -65,6 +65,18 @@
           </span>
         </div>
 
+        <!-- Remove Ads Button (Downloaded Episodes) -->
+        <button
+          v-if="isLocal || localEpisode"
+          type="button"
+          class="min-w-[44px] min-h-[44px] flex items-center justify-center text-fg-muted hover:text-accent transition-colors"
+          title="Remove Ads from Downloaded Episode"
+          aria-label="Remove Ads from Downloaded Episode"
+          @click.stop="openAdRemover"
+        >
+          <span class="material-symbols text-xl leading-none">content_cut</span>
+        </button>
+
         <!-- Spacer to push elements left -->
         <div class="flex-grow" />
       </div>
@@ -530,6 +542,17 @@ export default {
       const scopeKey = `${cfg?.id || cfg?.address || 'local'}_${userId}`
       await this.$localStore?.setPlaybackQueue?.(scopeKey, this.$store.getters['globals/getPlaybackQueue'] || [])
       this.$toast.success(position === 'next' ? 'Playing next' : 'Added to Up Next queue')
+    },
+    async openAdRemover() {
+      await this.$hapticsImpact()
+      this.$eventBus.$emit('open-ad-remover-modal', {
+        libraryItemId: this.libraryItemId,
+        localLibraryItemId: this.localLibraryItemId || (this.isLocal ? this.libraryItemId : null),
+        episode: this.episode,
+        localEpisode: this.localEpisode || (this.isLocal ? this.episode : null),
+        isLocal: Boolean(this.isLocal),
+        podcastTitle: this.podcastTitle
+      })
     }
   }
 }
