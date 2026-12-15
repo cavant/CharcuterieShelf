@@ -233,9 +233,12 @@ jobs:
           const baseUrl = process.env.PAGES_BASE_URL;
           const targets = isPrerelease ? ['latest-beta.json'] : ['latest-beta.json', 'latest.json'];
 
-          async function verifyOne(file) {
-            const url = `${baseUrl}/${file}?t=${Date.now()}`;
-            const res = await fetch(url, { headers: { Accept: 'application/json' }, cache: 'no-store' });
+          async function verifyOne(file, attempt) {
+            const url = `${baseUrl}/${file}?t=${Date.now()}-${attempt}`;
+            const res = await fetch(url, {
+              headers: { Accept: 'application/json', 'Cache-Control': 'no-cache' },
+              cache: 'no-store'
+            });
             if (!res.ok) return { ok: false, reason: `HTTP ${res.status}` };
             const data = await res.json();
             if (data.tagName !== expectedTag) {
@@ -251,9 +254,9 @@ jobs:
           }
 
           async function main() {
-            const maxAttempts = 6;
+            const maxAttempts = 12;
             for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-              const results = await Promise.all(targets.map(async (file) => ({ file, ...(await verifyOne(file)) })));
+              const results = await Promise.all(targets.map(async (file) => ({ file, ...(await verifyOne(file, attempt)) })));
               const failures = results.filter((r) => !r.ok);
               if (failures.length === 0) {
                 for (const r of results) {
@@ -263,7 +266,7 @@ jobs:
               }
               console.log(`Attempt ${attempt}/${maxAttempts} waiting for Pages CDN propagation:`, failures.map((f) => `${f.file}: ${f.reason}`).join('; '));
               if (attempt < maxAttempts) {
-                await new Promise((resolve) => setTimeout(resolve, 10000));
+                await new Promise((resolve) => setTimeout(resolve, 15000));
               } else {
                 console.error('::error::Live GitHub Pages update manifests failed verification:', failures);
                 process.exit(1);
