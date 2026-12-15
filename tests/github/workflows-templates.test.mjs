@@ -217,13 +217,18 @@ describe('GitHub Actions CI/CD Workflows & Issue Templates Integrity', () => {
     );
   });
 
-  test('deploy-apk.yml serializes GitHub Pages deployments via concurrency group', () => {
-    const deployApk = YAML.parse(fs.readFileSync(path.join(workflowsDir, 'deploy-apk.yml'), 'utf8'));
+  test('deploy-apk.yml serializes GitHub Pages deployments via concurrency group and prevents SHA collision on release bumps', () => {
+    const raw = fs.readFileSync(path.join(workflowsDir, 'deploy-apk.yml'), 'utf8');
+    const deployApk = YAML.parse(raw);
     assert.ok(deployApk.concurrency, 'deploy-apk.yml must define a concurrency group to prevent Pages deploy races');
     assert.equal(
       deployApk.concurrency['cancel-in-progress'],
       false,
       'deploy-apk.yml concurrency must set cancel-in-progress: false so active Pages deploys finish cleanly'
+    );
+    assert.ok(
+      raw.includes('should_deploy') && raw.includes('isNewerVersion(latestPublished, pkgVersion)'),
+      'deploy-apk.yml must skip premature master push Pages deploy when package.json is ahead of latest published release (prevents pages_build_version SHA collision)'
     );
   });
 

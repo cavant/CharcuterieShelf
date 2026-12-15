@@ -23,6 +23,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      should_deploy: ${{ steps.manifests.outputs.should_deploy }}
     steps:
       - name: checkout sources
         uses: actions/checkout@v5
@@ -77,9 +79,11 @@ jobs:
           sed -i "s|__APK__|$(ls *apk)|g" index.html
 
       - name: generate latest.json and latest-beta.json manifests
+        id: manifests
         env:
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
           node <<'EOF'
           const fs = require('fs');
@@ -87,6 +91,8 @@ jobs:
 
           const repo = process.env.GITHUB_REPOSITORY || 'cavant/CharcuterieShelf';
           const token = process.env.GITHUB_TOKEN || '';
+          const eventName = process.env.EVENT_NAME || '';
+          const pkgVersion = require('./package.json').version;
 
           function emptyManifest(prerelease) {
             return {
@@ -242,18 +248,38 @@ jobs:
             fs.writeFileSync('ghpages/latest-beta.json', JSON.stringify(latestBetaManifest, null, 2) + '\n');
             console.log('Generated ghpages/latest.json:', latestManifest.version);
             console.log('Generated ghpages/latest-beta.json:', latestBetaManifest.version);
+
+            // Prevent GitHub Pages pages_build_version (SHA) cache collision:
+            // On a push to master that bumps package.json ahead of the latest published release,
+            // skip premature Pages deploy so release-apk.yml is the first and only Pages deploy
+            // for this commit SHA once the signed GitHub Release is live.
+            let shouldDeploy = true;
+            if (eventName === 'push' && pkgVersion) {
+              const latestPublished = latestBetaManifest.version || latestManifest.version;
+              if (!latestPublished || isNewerVersion(latestPublished, pkgVersion)) {
+                shouldDeploy = false;
+                console.log(
+                  `Skipping premature Pages deploy on master push: package.json (${pkgVersion}) is ahead of latest published release (${latestPublished || 'none'}). release-apk.yml will deploy Pages for this SHA after publishing.`
+                );
+              }
+            }
+            if (process.env.GITHUB_OUTPUT) {
+              fs.appendFileSync(process.env.GITHUB_OUTPUT, `should_deploy=${shouldDeploy ? 'true' : 'false'}\n`);
+            }
           }
 
           main();
           EOF
 
       - name: upload test page artifact
+        if: steps.manifests.outputs.should_deploy == 'true'
         uses: actions/upload-pages-artifact@v4
         with:
           path: ./ghpages
 
   deploy:
     needs: build
+    if: needs.build.outputs.should_deploy == 'true'
 
     permissions:
       contents: read
