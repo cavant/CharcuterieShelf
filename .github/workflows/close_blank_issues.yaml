@@ -14,21 +14,23 @@ jobs:
 
     steps:
       - name: Check issue headings
-        uses: actions/github-script@v6
+        uses: actions/github-script@v8
         with:
           script: |
             const issueTitle = (context.payload.issue.title || "").toLowerCase();
             const issueBody = context.payload.issue.body || "";
             const issueLabels = (context.payload.issue.labels || []).map(l => (l.name || "").toLowerCase());
 
-            // Whitelist tester requests from being closed
+            // Whitelist tester requests and automated upstream sync issues from being closed
             if (
               issueTitle.includes("tester request") ||
               issueTitle.includes("closed test") ||
+              issueTitle.includes("upstream sync") ||
               issueLabels.includes("tester-request") ||
-              issueLabels.includes("closed-testing")
+              issueLabels.includes("closed-testing") ||
+              issueLabels.includes("upstream-sync")
             ) {
-              console.log("Tester request issue detected, whitelisting.");
+              console.log("Whitelisted issue type detected, skipping auto-close.");
               return;
             }
 

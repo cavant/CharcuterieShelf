@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test, describe } from 'node:test';
 import fs from 'node:fs';
 import path from 'node:path';
+import YAML from 'yaml';
 
 describe('GitHub Actions CI/CD Workflows & Issue Templates Integrity', () => {
   const workflowsDir = path.resolve('.github/workflows');
@@ -141,6 +142,96 @@ describe('GitHub Actions CI/CD Workflows & Issue Templates Integrity', () => {
     assert.ok(
       configYml.includes('https://cavant.github.io/CharcuterieShelf/'),
       'config.yml must link to the live tester portal'
+    );
+  });
+
+  test('All workflow files are valid YAML with explicit timeouts and Node 24-compatible actions', () => {
+    const workflowFiles = fs
+      .readdirSync(workflowsDir)
+      .filter((f) => f.endsWith('.yml') || f.endsWith('.yaml'));
+    assert.ok(workflowFiles.length > 0, 'Expected workflow files in .github/workflows');
+
+    const deprecatedActions = [
+      'actions/checkout@v4',
+      'actions/setup-node@v4',
+      'actions/setup-java@v4',
+      'actions/upload-artifact@v4',
+      'actions/deploy-pages@v4',
+      'actions/github-script@v6'
+    ];
+
+    const timedWorkflows = new Set(['build-apk.yml', 'deploy-apk.yml', 'upstream-sync.yml', 'release-apk.yml']);
+
+    for (const file of workflowFiles) {
+      const content = fs.readFileSync(path.join(workflowsDir, file), 'utf8');
+      const parsed = YAML.parse(content);
+      assert.ok(parsed && typeof parsed === 'object', `${file} must parse as a YAML object`);
+      assert.ok(parsed.on, `${file} must define trigger(s) under "on"`);
+      assert.ok(parsed.jobs && Object.keys(parsed.jobs).length > 0, `${file} must define at least one job`);
+
+      for (const deprecated of deprecatedActions) {
+        assert.ok(
+          !content.includes(deprecated),
+          `${file} must not use deprecated Node 20 action "${deprecated}"`
+        );
+      }
+
+      if (timedWorkflows.has(file)) {
+        for (const [jobName, jobDef] of Object.entries(parsed.jobs)) {
+          if (jobDef && !jobDef.uses) {
+            assert.ok(
+              typeof jobDef['timeout-minutes'] === 'number' && jobDef['timeout-minutes'] > 0,
+              `${file} job "${jobName}" must declare timeout-minutes to prevent hung CI runners`
+            );
+          }
+        }
+      }
+    }
+  });
+
+  test('Every workflow invoking gh CLI explicitly pins GH_REPO to github.repository', () => {
+    const workflowFiles = fs
+      .readdirSync(workflowsDir)
+      .filter((f) => f.endsWith('.yml') || f.endsWith('.yaml'));
+
+    for (const file of workflowFiles) {
+      const content = fs.readFileSync(path.join(workflowsDir, file), 'utf8');
+      if (/\bgh\s+(?:issue|pr|release|label|workflow|api)\b/.test(content)) {
+        assert.ok(
+          /GH_REPO:\s*\$\{\{\s*github\.repository\s*\}\}/.test(content),
+          `${file} invokes gh CLI and MUST pin GH_REPO: \${{ github.repository }} so fork remotes (e.g. upstream) are never targeted`
+        );
+      }
+    }
+  });
+
+  test('upstream-sync.yml does not swallow label creation errors and deduplicates repeated conflict comments', () => {
+    const upstreamSync = fs.readFileSync(path.join(workflowsDir, 'upstream-sync.yml'), 'utf8');
+    assert.ok(
+      !/gh\s+label\s+create[^\n]*\|\|\s*true/.test(upstreamSync),
+      'upstream-sync.yml must not mask gh label create failures with || true (use --force directly)'
+    );
+    assert.ok(
+      upstreamSync.includes('upstream-sync-head:'),
+      'upstream-sync.yml must embed a head-SHA marker to avoid spamming duplicate conflict comments on unchanged retries'
+    );
+  });
+
+  test('deploy-apk.yml serializes GitHub Pages deployments via concurrency group', () => {
+    const deployApk = YAML.parse(fs.readFileSync(path.join(workflowsDir, 'deploy-apk.yml'), 'utf8'));
+    assert.ok(deployApk.concurrency, 'deploy-apk.yml must define a concurrency group to prevent Pages deploy races');
+    assert.equal(
+      deployApk.concurrency['cancel-in-progress'],
+      false,
+      'deploy-apk.yml concurrency must set cancel-in-progress: false so active Pages deploys finish cleanly'
+    );
+  });
+
+  test('close_blank_issues.yaml whitelists automated upstream-sync issues', () => {
+    const closeBlank = fs.readFileSync(path.join(workflowsDir, 'close_blank_issues.yaml'), 'utf8');
+    assert.ok(
+      closeBlank.includes('upstream-sync'),
+      'close_blank_issues.yaml must whitelist "upstream-sync" labeled issues from auto-closure'
     );
   });
 });
