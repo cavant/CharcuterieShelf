@@ -30,6 +30,9 @@ jobs:
   release:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      is_prerelease: ${{ steps.meta.outputs.is_prerelease }}
     env:
       GH_REPO: ${{ github.repository }}
     steps:
@@ -209,3 +212,64 @@ jobs:
       pages: write
       id-token: write
     uses: ./.github/workflows/deploy-apk.yml
+
+  verify-pages-manifests:
+    name: Verify Live Update Manifests
+    needs: [release, refresh-pages-manifests]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    env:
+      EXPECTED_TAG: ${{ needs.release.outputs.tag }}
+      IS_PRERELEASE: ${{ needs.release.outputs.is_prerelease }}
+      PAGES_BASE_URL: https://cavant.github.io/CharcuterieShelf
+    steps:
+      - name: Verify latest-beta.json and latest.json publish expected tag and SHA-256
+        run: |
+          node <<'EOF'
+          const expectedTag = (process.env.EXPECTED_TAG || '').trim();
+          const isPrerelease = process.env.IS_PRERELEASE === 'true';
+          const baseUrl = process.env.PAGES_BASE_URL;
+          const targets = isPrerelease ? ['latest-beta.json'] : ['latest-beta.json', 'latest.json'];
+
+          async function verifyOne(file) {
+            const url = `${baseUrl}/${file}?t=${Date.now()}`;
+            const res = await fetch(url, { headers: { Accept: 'application/json' }, cache: 'no-store' });
+            if (!res.ok) return { ok: false, reason: `HTTP ${res.status}` };
+            const data = await res.json();
+            if (data.tagName !== expectedTag) {
+              return { ok: false, reason: `tagName="${data.tagName}" !== expected "${expectedTag}"` };
+            }
+            if (!data.apkUrl || !/^https:\/\/.+\.apk$/i.test(data.apkUrl)) {
+              return { ok: false, reason: `invalid apkUrl="${data.apkUrl}"` };
+            }
+            if (!data.sha256 || !/^[a-f0-9]{64}$/i.test(data.sha256)) {
+              return { ok: false, reason: `invalid sha256="${data.sha256}"` };
+            }
+            return { ok: true, data };
+          }
+
+          async function main() {
+            const maxAttempts = 6;
+            for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+              const results = await Promise.all(targets.map(async (file) => ({ file, ...(await verifyOne(file)) })));
+              const failures = results.filter((r) => !r.ok);
+              if (failures.length === 0) {
+                for (const r of results) {
+                  console.log(`VERIFIED ${r.file}: tag=${r.data.tagName}, sha256=${r.data.sha256.slice(0, 12)}...`);
+                }
+                return;
+              }
+              console.log(`Attempt ${attempt}/${maxAttempts} waiting for Pages CDN propagation:`, failures.map((f) => `${f.file}: ${f.reason}`).join('; '));
+              if (attempt < maxAttempts) {
+                await new Promise((resolve) => setTimeout(resolve, 10000));
+              } else {
+                console.error('::error::Live GitHub Pages update manifests failed verification:', failures);
+                process.exit(1);
+              }
+            }
+          }
+
+          main();
+          EOF

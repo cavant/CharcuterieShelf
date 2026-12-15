@@ -205,7 +205,7 @@ export default {
       releaseData: null,
       canInstall: true,
       errorMessage: null,
-      dismissedForSession: false
+      dismissedTag: null
     }
   },
   computed: {
@@ -340,7 +340,7 @@ export default {
       }
     },
     dismissModal() {
-      this.dismissedForSession = true
+      this.dismissedTag = this.latestRelease?.tagName || this.releaseTag || '__dismissed__'
       this.show = false
     },
     onOpenUpdateModal(release) {
@@ -349,7 +349,8 @@ export default {
     },
     onUpdateAvailable(release) {
       this.releaseData = release
-      if (!this.dismissedForSession) {
+      const incomingTag = release?.tagName || null
+      if (!this.dismissedTag || (incomingTag && this.dismissedTag !== incomingTag)) {
         this.show = true
       }
     }
@@ -358,7 +359,8 @@ export default {
     this.$eventBus.$on('open-app-update-modal', this.onOpenUpdateModal)
     this.$eventBus.$on('app-update-available', this.onUpdateAvailable)
 
-    if (this.$appUpdater?.updateAvailable && this.$appUpdater?.latestRelease && !this.dismissedForSession) {
+    const currentLatestTag = this.$appUpdater?.latestRelease?.tagName || null
+    if (this.$appUpdater?.updateAvailable && this.$appUpdater?.latestRelease && (!this.dismissedTag || (currentLatestTag && this.dismissedTag !== currentLatestTag))) {
       this.releaseData = this.$appUpdater.latestRelease
       this.show = true
     }

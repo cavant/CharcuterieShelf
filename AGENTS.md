@@ -92,6 +92,10 @@ CharcuterieShelf is a hybrid mobile client powered by **Nuxt.js (Vue 2)** embedd
 > Closed testing requires 14–20 opted-in testers active for 14 consecutive days. Issue templates and workflows must accommodate tester request submissions without auto-closing them.
 
 > [!IMPORTANT]
+> **In-App Update Notification Rule (Version Bump + Tag Required)**:
+> Pushing commits to `master` alone only updates the debug build and does **NOT** notify existing installed apps of an update (`latest.json` / `latest-beta.json` track signed GitHub Releases). Whenever shipping user-facing fixes or releases that existing installs should receive via the in-app updater, agents MUST bump the version with `node scripts/bump-version.js --version <next> --bump-code`, push `master`, and push the matching `v<next>` git tag so `release-apk.yml` builds/signs the release, refreshes GitHub Pages manifests, and passes `verify-pages-manifests`.
+
+> [!IMPORTANT]
 > **Mandatory Documentation Maintenance**:
 > Any time the application is updated with new or modified features, agents MUST update project documentation to accurately reflect the current feature set. Specifically:
 > 1. Maintain an up-to-date, comprehensive feature list and screenshots in `readme.md`.

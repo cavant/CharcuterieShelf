@@ -398,7 +398,7 @@ export default {
         }
         if (document.visibilityState === 'visible') {
           this.$eventBus.$emit('device-focus-update', true)
-          this.maybeCheckForUpdates(2 * 60 * 60 * 1000)
+          this.maybeCheckForUpdates(30 * 60 * 1000)
         }
       } else {
         console.log('⛔️ [default] device visibility: does NOT have focus')
@@ -406,7 +406,7 @@ export default {
         this.$eventBus.$emit('device-focus-update', false)
       }
     },
-    maybeCheckForUpdates(minIntervalMs = 2 * 60 * 60 * 1000) {
+    maybeCheckForUpdates(minIntervalMs = 30 * 60 * 1000) {
       if (!this.$appUpdater || !this.networkConnected) return
       const lastCheckedAt = this.$appUpdater.lastCheckedAt || 0
       if (lastCheckedAt > 0 && Date.now() - lastCheckedAt < minIntervalMs) return
